@@ -163,3 +163,14 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2
 .best-xy { color:var(--muted); font-size:.78rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .legend .peak-key { background:#f9f9ff; border:2px solid #573399; }
 .legend li[hidden] { display:none; }
+
+.replay-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .8rem; margin:.6rem 0; }
+.replay-controls input { width:min(100%,14rem); accent-color:var(--mint); }
+.replay-controls output,#replay-scores { font-variant-numeric:tabular-nums; }
+#replay-chart { width:100%; max-height:230px; display:block; background:#0b1723; border-radius:8px; }
+.replay-grid { stroke:#416476; stroke-width:1px; }
+.replay-label { font-size:13px; fill:var(--muted); }
+.replay-you { color:var(--mint); }
+.replay-cpu { color:var(--cpu); }
+#replay-chart polyline { fill:none; stroke:currentColor; stroke-width:2.5px; vector-effect:non-scaling-stroke; }
+#replay-chart circle { fill:currentColor; }

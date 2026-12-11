@@ -132,6 +132,19 @@
         </aside>
       </div>
 
+      <section id="replay" class="panel log replay" aria-labelledby="replay-title" hidden>
+        <div class="board-head"><h3 id="replay-title">対戦リプレイ</h3><span class="pill">REPLAY</span></div>
+        <div class="replay-controls">
+          <button id="replay-play" class="button subtle" type="button">再生</button>
+          <button id="replay-end" class="button subtle" type="button">最後へ</button>
+          <label for="replay-frame">試行 <output id="replay-progress" for="replay-frame"></output></label>
+          <input id="replay-frame" type="range" min="1" max="3" step="1" value="3">
+        </div>
+        <p id="replay-scores"></p>
+        <svg id="replay-chart" viewBox="0 0 520 160" role="img" aria-label="あなたとCPUの累積最高点の推移"></svg>
+        <p class="note"><span class="replay-you">● あなた</span>　<span class="replay-cpu">● CPU</span>　線はそれまでの最高点。座標マップにはあなたの点だけを表示します。</p>
+      </section>
+
       <section class="panel log" aria-labelledby="log-title">
         <div class="board-head">
           <h3 id="log-title">試行ログ</h3>

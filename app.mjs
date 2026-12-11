@@ -6,6 +6,7 @@ const ns = 'http://www.w3.org/2000/svg';
 const size = 1000;
 const score = new Intl.NumberFormat('ja-JP', {maximumSignificantDigits: 7});
 let game;
+let replayFrame=null, replayTimer=null;
 let plotMarks=[];
 const tooltip = $('point-tooltip');
 const hideTooltip = () => { tooltip.hidden=true; };
@@ -46,12 +47,14 @@ $('difficulty').addEventListener('change', () => { $('custom').open = $('difficu
 function plots() {
   hideTooltip();
   svg.replaceChildren();
-  $('peak-legend').hidden=!game.revealed;
-  const max = game.revealed ? drawHeat() : null;
-  const topPoint=best(game.player);
-  const marks=game.player.map((p,i)=>({p,cls:'player-point',turn:i+1,who:'あなた',top:p===topPoint,latest:i===game.player.length-1}));
+  const heatVisible=game.revealed && replayFrame===null;
+  $('peak-legend').hidden=!heatVisible;
+  const max = heatVisible ? drawHeat() : null;
+  const shown=replayFrame===null?game.player:game.player.slice(0,replayFrame);
+  const topPoint=best(shown);
+  const marks=shown.map((p,i)=>({p,cls:'player-point',turn:i+1,who:'あなた',top:p===topPoint,latest:i===shown.length-1}));
   plotMarks=marks;
-  const scores = marks.map(m=>m.p.value);
+  const scores = game.player.map(p=>p.value);
   const lo=Math.min(...scores), hi=Math.max(...scores);
   const floor = Number($('opacity-floor').value)/100;
   for (const [i,{p,cls,top,who,turn}] of marks.sort((a,b)=>a.p.value-b.p.value).entries()) {
@@ -145,6 +148,7 @@ $('setup').addEventListener('submit', e => {
     $('setup-error').textContent=err.message || String(err);
     return;
   }
+  stopReplay(); replayFrame=null; $('replay').hidden=true;
   $('setup-panel').hidden=true; $('game').hidden=false;
   $('history').replaceChildren();
   $('latest-trial').hidden=true; $('latest-trial').replaceChildren();
@@ -230,14 +234,7 @@ $('guess').addEventListener('submit', e => {
     row.classList.add('latest-row');
     $('history').querySelector('.latest-row')?.classList.remove('latest-row');
     $('history').prepend(row);
-    const heading = document.createElement('strong');
-    heading.textContent = `直前の試行 · 第${n}回`;
-    const yours = document.createElement('span');
-    const theirs = document.createElement('span');
-    yours.textContent = `あなた ${fmt(p.value)}  ·  (${coord(p)})`;
-    theirs.textContent = `CPU ${fmt(c.value)}`;
-    $('latest-trial').hidden=false;
-    $('latest-trial').replaceChildren(heading,yours,theirs);
+    showTrial(n,p,c);
     $('status').textContent='';
     if(n===game.budget) {
       game.verdict=document.createElement('strong');
@@ -250,10 +247,92 @@ $('guess').addEventListener('submit', e => {
       $('submit').disabled=$('x').disabled=$('y').disabled=true;
       $('reveal').focus({preventScroll:true});
     }
-    plots();
+    if(n===game.budget) { openReplay(); } else { plots(); }
   } catch(err) { $('status').textContent=err.message || String(err); }
 });
-$('reveal').addEventListener('click',()=>{if(game && game.player.length===game.budget){game.revealed=true;plots();$('reveal').hidden=true;}});
+function showTrial(n,p,c,replaying=false) {
+  const heading=document.createElement('strong');
+  heading.textContent=`${replaying?'リプレイ':'直前の試行'} · 第${n}回`;
+  const yours=document.createElement('span');
+  const theirs=document.createElement('span');
+  yours.textContent=`あなた ${fmt(p.value)}  ·  (${coord(p)})`;
+  theirs.textContent=`CPU ${fmt(c.value)}`;
+  $('latest-trial').hidden=false;
+  $('latest-trial').replaceChildren(heading,yours,theirs);
+}
+function stopReplay() {
+  if(replayTimer!==null) clearInterval(replayTimer);
+  replayTimer=null;
+  $('replay-play').textContent='再生';
+}
+function drawReplayChart(n){
+  const chart=$('replay-chart'), layout={left:73,right:502,top:18,bottom:128};
+  chart.replaceChildren();
+  const values=[...game.player,...game.cpu].map(p=>p.value);
+  const lo=Math.min(...values),hi=Math.max(...values);
+  const x=i=>layout.left+(layout.right-layout.left)*i/(game.budget-1);
+  const y=v=>layout.bottom-(layout.bottom-layout.top)*(hi===lo?.5:(v-lo)/(hi-lo));
+  const label=(content,x,y,anchor='start')=>{
+    const t=node('text',{x,y,'text-anchor':anchor,class:'replay-label'});
+    t.textContent=content;
+    chart.append(t);
+  };
+  for(const t of [0,.5,1]){
+    const v=lo+(hi-lo)*t, yy=hi===lo?layout.bottom-(layout.bottom-layout.top)*t:y(v);
+    chart.append(node('line',{x1:layout.left,x2:layout.right,y1:yy,y2:yy,class:'replay-grid'}));
+    if(hi!==lo||t===.5) label(fmt(v),layout.left-6,yy+4,'end');
+  }
+  label('第1回',layout.left,150);
+  label(`第${game.budget}回`,layout.right,150,'end');
+  for(const [list,cls] of [[game.player,'replay-you'],[game.cpu,'replay-cpu']]){
+    let top=-Infinity;
+    const coords=list.slice(0,n).map((p,i)=>{top=Math.max(top,p.value);return [x(i),y(top)];});
+    chart.append(node('polyline',{points:coords.map(p=>p.join(',')).join(' '),class:cls}));
+    const [cx,cy]=coords.at(-1);
+    chart.append(node('circle',{cx,cy,r:4,class:cls}));
+  }
+}
+function showReplay(n) {
+  if(!game || game.player.length!==game.budget) return;
+  const final=n===game.budget;
+  replayFrame=final?null:n;
+  $('replay-frame').value=n;
+  $('replay-progress').textContent=`${n} / ${game.budget}`;
+  const a=game.player[n-1],b=game.cpu[n-1];
+  const pBest=best(game.player.slice(0,n)), cBest=best(game.cpu.slice(0,n));
+  $('round').textContent=`${n} / ${game.budget}`;
+  $('player-best').textContent=fmt(pBest.value);
+  $('cpu-best').textContent=fmt(cBest.value);
+  $('player-best-xy').textContent=axes(pBest);
+  showTrial(n,a,b,!final);
+  $('replay-scores').textContent=`第${n}回の得点　あなた ${fmt(a.value)} ／ CPU ${fmt(b.value)}`;
+  drawReplayChart(n);
+  plots();
+  if(final) stopReplay();
+}
+function playReplay(){
+  stopReplay();
+  const n=Number($('replay-frame').value);
+  if(n>=game.budget) showReplay(1);
+  $('replay-play').textContent='一時停止';
+  const delay=Math.max(220,Math.min(650,Math.round(6600/game.budget)));
+  replayTimer=setInterval(()=>showReplay(Number($('replay-frame').value)+1),delay);
+}
+function openReplay(){
+  $('replay').hidden=false;
+  $('replay-frame').max=game.budget;
+  showReplay(game.budget);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches) playReplay();
+}
+$('replay-play').addEventListener('click',()=>{if(replayTimer!==null) stopReplay(); else if(game) playReplay();});
+$('replay-frame').addEventListener('input',()=>{stopReplay();showReplay(Number($('replay-frame').value));});
+$('replay-end').addEventListener('click',()=>{if(game) showReplay(game.budget);});
+$('reveal').addEventListener('click',()=>{
+  if(game && game.player.length===game.budget){
+    game.revealed=true; showReplay(game.budget); $('reveal').hidden=true;
+  }
+});
 $('restart').addEventListener('click',()=>{
+  stopReplay(); replayFrame=null;
   game=null;$('game').hidden=true;$('setup-panel').hidden=false;$('start').focus();
 });

@@ -107,7 +107,7 @@ export function compileFormula(source) {
   };
 }
 
-export function makeObjective({difficulty='normal',seed='',formula=''}={}) {
+export function makeObjective({difficulty='normal',seed='',formula='',version=2}={}) {
   const key = String(seed).trim() || String(globalThis.crypto?.randomUUID?.() ?? Date.now());
   if (String(formula).trim()) return {seed:key, formula:String(formula).trim(), family:'custom', evaluate:compileFormula(formula)};
   const rand=rngFor(key+':'+difficulty);
@@ -131,8 +131,47 @@ export function makeObjective({difficulty='normal',seed='',formula=''}={}) {
     ['folded',`55+19*sin(${f(10,18)}*x+${f(5,10)}*cos(11*y))*cos(${f(10,18)}*y)-18*abs(x-y-${a}+.5)+28*${gauss(d,e,75,98)}`],
   ];
   const list=difficulty==='easy'?easy:difficulty==='hard'?hard:normal;
-  const [family, expression]=list[Math.floor(rand()*list.length)];
+  const [family, expression]=difficulty==='easy'||version===1
+    ?list[Math.floor(rand()*list.length)]
+    :expandedTerrain(difficulty,key,list);
   return {seed:key, formula:expression, family, evaluate:compileFormula(expression)};
+}
+
+// Nine shapes and three different overlays produce 27 additional structures
+// per difficulty. The generator only emits expressions our parser accepts.
+function expandedTerrain(level, seed, originals) {
+  const rand=rngFor(seed+':terrain-v2:'+level);
+  const f=(lo,hi)=>Number((lo+(hi-lo)*rand()).toFixed(3));
+  const hard=level==='hard';
+  const index=Math.floor(rand()*30);
+  if(index<3) return originals[index];
+  const variant=index-3, kind=variant%9, treatment=Math.floor(variant/9);
+  const x=f(.18,.82), y=f(.18,.82), u=f(.17,.83), v=f(.17,.83);
+  const X=`(x-${x})`, Y=`(y-${y})`, U=`(x-${u})`, V=`(y-${v})`;
+  const skew=f(.35,.8), width=hard?f(52,94):f(14,31);
+  const freq=hard?f(17,30):f(6,12);
+  const bump=(a,b,w,h=w)=>`exp(-${w}*${a}^2-${h}*${b}^2)`;
+  const shapes=[
+    ['saddle', `60+60*${X}*${Y}-150*(${X}^4+${Y}^4)`],
+    ['ring', `28+65*exp(-${hard?140:54}*(${X}^2+${Y}^2-${f(.06,.15)})^2)`],
+    ['fork', `30+55*exp(-${width}*(abs(${Y})-${skew}*abs(${X}))^2-8*${X}^2)`],
+    ['mesa', `24+62*exp(-${hard?290:85}*(${X}^4+${Y}^4))`],
+    ['twin-ridges', `28+57*max(${bump(`(${X}+${skew}*${Y})`,Y,width,5)},${bump(`(${U}-${skew}*${V})`,V,width,5)})`],
+    ['crater', `30+76*${bump(X,Y,8)}-61*${bump(X,Y,width+18)}`],
+    ['lattice', `57+19*cos(${freq}*${X})+17*cos(${freq}*(${Y}+${skew}*${X}))`],
+    ['terraces', `35+56/(1+${hard?420:120}*${X}^4)+9*cos(${freq}*${Y})`],
+    ['banana', `23+65*exp(-${width}*(${Y}-${f(.8,1.5)}*${X}^2)^2-10*${X}^2)`],
+  ];
+  const [shape, base]=shapes[kind];
+  const overlays=[
+    ['satellite', `+${f(15,30)}*${bump(U,V,width,width*2)}`],
+    ['ravine', `-${f(14,29)}*exp(-${width}*(${U}+${skew}*${V})^2)+8*${Y}`],
+    ['wave', `+${hard?f(14,22):f(7,12)}*sin(${freq}*${U}+cos(7*${V}))*cos(${freq}*${V})`],
+  ];
+  const [name, overlay]=overlays[treatment];
+  // Hard mode keeps additional narrow local maxima even for broad shapes.
+  const extra=hard?`+11*${bump(V,U,105,77)}`:'';
+  return [shape+'-'+name,base+overlay+extra];
 }
 
 const kernel = (p,q) => {

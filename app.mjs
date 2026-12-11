@@ -140,7 +140,7 @@ function renderPeak(max) {
   detail.append(label,formula,seed);
   if (game.difficulty !== 'custom') {
     const link=document.createElement('a');
-    link.href='?'+new URLSearchParams({difficulty:game.difficulty,seed:game.obj.seed});
+    link.href='?'+new URLSearchParams({difficulty:game.difficulty,seed:game.obj.seed,v:String(game.version)});
     link.textContent='同じ地形をもう一度';
     detail.append(link);
   }
@@ -159,8 +159,10 @@ $('setup').addEventListener('submit', e => {
   try {
     if (!Number.isInteger(budget) || budget < 3 || budget > 50) throw Error('試行回数は3〜50の整数で指定してください。');
     if (difficulty === 'custom' && !formula) throw Error('自由設定では数式を入力してください。');
-    const obj = makeObjective({difficulty:difficulty==='custom'?'normal':difficulty,seed,formula});
-    game={obj,seed,budget,difficulty,strategy:$('strategy').value,player:[],cpu:[],revealed:false};
+    const version = chosenSeed && chosenSeed===search.get('seed') &&
+      difficulty===search.get('difficulty') && search.get('v')!=='2' ? 1 : 2;
+    const obj = makeObjective({difficulty:difficulty==='custom'?'normal':difficulty,seed,formula,version});
+    game={obj,seed,version,budget,difficulty,strategy:$('strategy').value,player:[],cpu:[],revealed:false};
   } catch(err) {
     $('setup-error').textContent=err.message || String(err);
     return;

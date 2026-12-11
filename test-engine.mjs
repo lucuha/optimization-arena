@@ -6,7 +6,7 @@ test('formulas obey precedence and generated values are replayable',()=>{
   assert.equal(compileFormula('max(x,y) - -x^2 + min(3, sqrt(4)) ')(.5,.7),2.95);
   for (const level of ['easy','normal','hard']) {
     const families=new Set();
-    for(let key=0;key<70;key++){
+    for(let key=0;key<600;key++){
       const opts={difficulty:level,seed:'test-'+key};
       const a=makeObjective(opts), b=makeObjective(opts);
       families.add(a.family);
@@ -15,7 +15,7 @@ test('formulas obey precedence and generated values are replayable',()=>{
       assert.equal(a.evaluate(0,0),compileFormula(a.formula)(0,0));
       for(let i=0;i<=10;i++)for(let j=0;j<=10;j++) assert.ok(Number.isFinite(a.evaluate(i/10,j/10)));
     }
-    assert.equal(families.size,3);
+    assert.equal(families.size,level==='easy'?3:30);
   }
 });
 
@@ -40,5 +40,18 @@ test('each solver proposes reproducible on-grid fresh points using only its own 
       history.push({...p,value:10-(p.x-.4)**2-(p.y-.6)**2});
     }
     if(strategy.startsWith('gp-')) assert.ok(Math.max(...history.map(p=>p.value))>9.99);
+  }
+});
+
+ test('versioned seeds preserve the original three families',()=>{
+  for(const difficulty of ['easy','normal','hard']){
+    const seen=new Set();
+    for(let k=0;k<100;k++) {
+      const opts={difficulty,seed:'saved-'+k};
+      const old=makeObjective({...opts,version:1});
+      seen.add(old.family);
+      if(difficulty==='easy') assert.equal(old.formula,makeObjective(opts).formula);
+    }
+    assert.equal(seen.size,3);
   }
 });

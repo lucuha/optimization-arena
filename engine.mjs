@@ -215,7 +215,7 @@ const cdf=x=>{
   const tail=density(x)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+1.330274429*t))));
   return x<0?tail:1-tail;
 };
-export function suggestMove(strategy, observations=[], {seed='', turn=observations.length}={}) {
+export function suggestMove(strategy, observations=[], {seed='', turn=observations.length, budget}={}) {
   const seen=new Set(observations.map(p=>`${round(p.x)},${round(p.y)}`));
   const data=observations.filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.x)&&Number.isFinite(p.y));
   const rand=rngFor(`${seed}:${strategy}:${turn}:cpu`);
@@ -232,7 +232,10 @@ export function suggestMove(strategy, observations=[], {seed='', turn=observatio
     return random();
   };
   if(strategy==='grid') return grid();
-  if(strategy==='random'||data.length<3) {
+  // A finite trial budget favors broad, separated starts and local refinement late.
+  const shortGP=Number.isInteger(budget)&&budget>=3&&(strategy==='gp-ei'||strategy==='gp-ucb');
+  if(shortGP && data.length<Math.min(3,budget-1)) return grid();
+  if(strategy==='random'||(!shortGP&&data.length<3)||data.length===0) {
     for(let i=0;i<256;i++){const p=random();if(valid(p))return p;}
     return grid();
   }
@@ -244,12 +247,18 @@ export function suggestMove(strategy, observations=[], {seed='', turn=observatio
     return grid();
   }
   const predict=gp(data.length>70?[...data.slice(-69),top]:data);
+  const remaining = budget-turn;
+  const squeeze = shortGP ? Math.max(0,1-remaining/Math.max(4,Math.ceil(budget*.60))) : 0;
+  const globals = shortGP ? Math.round(240-144*squeeze) : 240;
   let best=null,max=-Infinity;
   for(let i=0;i<320;i++){
-    const p=i<240?random():fresh(top.x+(rand()-.5)*.22,top.y+(rand()-.5)*.22);
+    const radius = shortGP ? [.28,.13,.055,.022][(i-globals)&3]*(1-.25*squeeze) : .11;
+    const p=i<globals?random():fresh(top.x+(rand()-.5)*2*radius,top.y+(rand()-.5)*2*radius);
     if(!valid(p))continue;
-    const [m,s,b]=predict(p), delta=m-b-.02;
-    const score=strategy==='gp-ucb'?m+2*s:(s>1e-8?delta*cdf(delta/s)+s*density(delta/s):Math.max(0,delta));
+    const [m,s,b]=predict(p), adjusted=s*(1-.76*squeeze), delta=m-b-.02*(1-squeeze);
+    const score=shortGP&&remaining<=1 ? m+(strategy==='gp-ucb' ? .25*s : 0) :
+      strategy==='gp-ucb' ? m+(2-.7*squeeze)*s :
+      (adjusted>1e-8?delta*cdf(delta/adjusted)+adjusted*density(delta/adjusted):Math.max(0,delta));
     if(score>max){max=score;best=p;}
   }
   return best??grid();

@@ -55,3 +55,20 @@ test('each solver proposes reproducible on-grid fresh points using only its own 
     assert.equal(seen.size,3);
   }
 });
+
+test('budget-aware GP starts spread out and concentrates near an observed peak on the last trial',()=>{
+  for (const strategy of ['gp-ei','gp-ucb']) {
+    const seed='short-trial';
+    const observations=[];
+    const goal=(x,y)=>10-(x-.41)**2-(y-.63)**2;
+    for(let turn=0;turn<12;turn++){
+      const opt={seed,turn,budget:12};
+      const p=suggestMove(strategy,observations,opt);
+      assert.deepEqual(p,suggestMove(strategy,observations,opt));
+      assert.ok(!observations.some(q=>q.x===p.x&&q.y===p.y));
+      if(turn===11) assert.ok(Math.hypot(p.x-.41,p.y-.63)<.20);
+      observations.push({...p,value:goal(p.x,p.y)});
+    }
+    assert.ok(Math.hypot(observations[0].x-observations[1].x,observations[0].y-observations[1].y)>.25);
+  }
+});

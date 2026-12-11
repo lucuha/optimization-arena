@@ -236,7 +236,7 @@ $('guess').addEventListener('submit', e => {
     $('status').textContent='その座標は試行済みです。別の座標を選んでください。'; return;
   }
   try {
-    const cpu = suggestMove(game.strategy,game.cpu,{seed:game.seed+'/cpu',turn:game.cpu.length});
+    const cpu = suggestMove(game.strategy,game.cpu,{seed:game.seed+'/cpu',turn:game.cpu.length,budget:game.budget});
     const p={...xy,value:game.obj.evaluate(xy.x,xy.y)}, c={...cpu,value:game.obj.evaluate(cpu.x,cpu.y)};
     if (![p.value,c.value].every(Number.isFinite)) throw Error('この座標で有限のスコアが得られませんでした。');
     game.player.push(p);game.cpu.push(c);

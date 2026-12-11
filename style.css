@@ -147,3 +147,14 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2
   th, td { padding: .52rem .23rem; }
   th { white-space: normal; }
 }
+
+.score-key { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .8rem; margin-top:.7rem; color:var(--muted); font-size:.78rem; }
+.score-key span { display:flex; align-items:center; gap:.45rem; }
+.score-key i { width:2.8rem; height:.55rem; border-radius:.25rem; background:linear-gradient(90deg,#69ebbc40,var(--mint)); }
+.score-key input { width:5rem; accent-color:var(--mint); }
+.score-key output { color:var(--mint); }
+.legend .last-key, .last-point { fill:none; border:1px dashed white; stroke:#fff; stroke-width:1.25px; stroke-dasharray:2px 1.5px; vector-effect:non-scaling-stroke; }
+.previous-match,.latest-trial { border:1px solid #3a685e; background:#132f2f; border-radius:9px; padding:.65rem .8rem; margin:.55rem 0 .9rem; font-size:.86rem; overflow-wrap:anywhere; }
+.previous-match strong,.previous-match span,.latest-trial strong,.latest-trial span { display:block; }
+.previous-match span,.latest-trial span { color:var(--muted); margin-top:.25rem; }
+.latest-row { background:#132f2f; }

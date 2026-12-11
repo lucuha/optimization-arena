@@ -28,6 +28,7 @@
         <h2 id="setup-title">対戦の設定</h2>
         <p>座標 X・Y を選ぶたびにスコアが分かります。CPUと同じ試行回数で、最も高いスコアを出した方が勝ちです。</p>
       </div>
+      <div id="previous-match" class="previous-match" hidden></div>
       <form id="setup">
         <div class="field-grid">
           <label class="field" for="difficulty"><span>目的関数の難易度</span>
@@ -100,7 +101,13 @@
             <li><i class="you" aria-hidden="true"></i>あなた</li>
             <li><i class="opponent" aria-hidden="true"></i>CPU</li>
             <li><i class="cursor" aria-hidden="true"></i>選択中</li>
+            <li><i class="last-key" aria-hidden="true"></i>直前の点</li>
           </ul>
+          <div class="score-key">
+            <span>得点が低い <i aria-hidden="true"></i> 高い</span>
+            <label for="opacity-floor">低得点の濃さ <output id="opacity-value" for="opacity-floor">25%</output></label>
+            <input id="opacity-floor" type="range" min="15" max="100" value="25" step="5">
+          </div>
         </section>
         <aside class="panel controls" aria-labelledby="controls-title">
           <p class="eyebrow">YOUR MOVE</p>
@@ -116,6 +123,7 @@
             </div>
             <button id="submit" class="button primary" type="submit">この座標を試す</button>
           </form>
+          <div id="latest-trial" class="latest-trial" hidden></div>
           <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
           <div id="result" class="result" hidden aria-live="polite"></div>
           <button class="button subtle" id="reveal" type="button" hidden>関数と山の形を見る</button>

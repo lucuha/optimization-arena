@@ -15,7 +15,25 @@ const node = (tag, attrs) => {
   for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value);
   return el;
 };
-const point = (p, cls, r) => node('circle',{cx:p.x*size,cy:(1-p.y)*size,r,class:cls});
+const point = (p, cls, r, alpha) => node('circle',{
+  cx:p.x*size,cy:(1-p.y)*size,r,class:cls,...(alpha == null ? {} : {'fill-opacity':alpha})
+});
+const storageKey = 'optimization-arena:last-match:v1';
+function showPrevious(match) {
+  if (!match || !Number.isFinite(match.player) || !Number.isFinite(match.cpu)) return;
+  const heading = document.createElement('strong');
+  heading.textContent = '前回の対戦 · '+verdict(match.player,match.cpu);
+  const line = document.createElement('span');
+  line.textContent = `あなた ${fmt(match.player)} ／ CPU ${fmt(match.cpu)}（${match.rounds}試行）`;
+  $('previous-match').replaceChildren(heading,line);
+  $('previous-match').hidden=false;
+}
+const verdict = (p,c) => p===c ? '引き分け' : p>c ? 'あなたの勝ち！' : 'CPUの勝ち';
+try { showPrevious(JSON.parse(localStorage.getItem(storageKey))); } catch {}
+$('opacity-floor').addEventListener('input',()=>{
+  $('opacity-value').textContent=$('opacity-floor').value+'%';
+  if(game) plots();
+});
 const search = new URLSearchParams(location.search);
 if (['easy','normal','hard'].includes(search.get('difficulty'))) $('difficulty').value = search.get('difficulty');
 if (search.get('seed')) $('seed').value = search.get('seed').slice(0,80);
@@ -24,10 +42,16 @@ $('difficulty').addEventListener('change', () => { $('custom').open = $('difficu
 function plots() {
   svg.replaceChildren();
   if (game.revealed) drawHeat();
-  for (const [list, cls] of [[game.player,'player-point'],[game.cpu,'cpu-point']]) {
-    for (const p of list) svg.append(point(p,cls,13));
-    if (list.length) svg.append(point(best(list),cls+' best-point',19));
+  const marks = [[game.player,'player-point'],[game.cpu,'cpu-point']].flatMap(([list,cls]) =>
+    list.map((p,i)=>({p,cls,top:p===best(list),latest:i===list.length-1})));
+  const scores = marks.map(m=>m.p.value);
+  const lo=Math.min(...scores), hi=Math.max(...scores);
+  const floor = Number($('opacity-floor').value)/100;
+  for (const {p,cls,top} of marks.sort((a,b)=>a.p.value-b.p.value)) {
+    const alpha = hi>lo ? floor+(1-floor)*(p.value-lo)/(hi-lo) : 1;
+    svg.append(point(p,cls+(top?' best-point':''),top?17:13,alpha));
   }
+  for (const {p,latest} of marks) if (latest) svg.append(point(p,'last-point',24));
   const xy = read();
   if (xy && game.player.length < game.budget) svg.append(point(xy,'selected-point',20));
 }
@@ -94,6 +118,7 @@ $('setup').addEventListener('submit', e => {
   }
   $('setup-panel').hidden=true; $('game').hidden=false;
   $('history').replaceChildren();
+  $('latest-trial').hidden=true; $('latest-trial').replaceChildren();
   $('result').hidden=true; $('result').replaceChildren(); $('reveal').hidden=true;
   $('submit').disabled=$('x').disabled=$('y').disabled=false;
   $('player-best').textContent=$('cpu-best').textContent='—';
@@ -130,11 +155,24 @@ $('guess').addEventListener('submit', e => {
     for (const value of [n,coord(p),fmt(p.value),coord(c),fmt(c.value)]) {
       const td=document.createElement('td');td.textContent=value;row.append(td);
     }
+    row.classList.add('latest-row');
+    $('history').querySelector('.latest-row')?.classList.remove('latest-row');
     $('history').prepend(row);
+    const heading = document.createElement('strong');
+    heading.textContent = `直前の試行 · 第${n}回`;
+    const yours = document.createElement('span');
+    const theirs = document.createElement('span');
+    yours.textContent = `あなた ${fmt(p.value)}  ·  (${coord(p)})`;
+    theirs.textContent = `CPU ${fmt(c.value)}  ·  (${coord(c)})`;
+    $('latest-trial').replaceChildren(heading,yours,theirs);
+    $('latest-trial').hidden=false;
     $('status').textContent=`第${n}試行: あなた ${fmt(p.value)}、CPU ${fmt(c.value)}`;
     if(n===game.budget) {
       game.verdict=document.createElement('strong');
-      game.verdict.textContent=a===b?'引き分け':a>b?'あなたの勝ち！':'CPUの勝ち';
+      game.verdict.textContent=verdict(a,b);
+      const match={player:a,cpu:b,rounds:n};
+      showPrevious(match);
+      try { localStorage.setItem(storageKey,JSON.stringify(match)); } catch {}
       $('result').replaceChildren(game.verdict);
       $('result').hidden=$('reveal').hidden=false;
       $('submit').disabled=$('x').disabled=$('y').disabled=true;

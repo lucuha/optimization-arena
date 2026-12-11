@@ -1,0 +1,217 @@
+const LIMIT = 1e9;
+const clamp = x => Math.max(0, Math.min(1, x));
+const round = x => Math.round(clamp(x) * 1000) / 1000;
+const sq = x => x * x;
+function rngFor(seed) {
+  let s = 2166136261;
+  for (const c of String(seed)) s = Math.imul(s ^ c.codePointAt(0), 16777619);
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function compileFormula(source) {
+  if (typeof source !== 'string' || !source.trim() || source.length > 320)
+    throw new Error('数式は1〜320文字で入力してください。');
+  const parts = [];
+  const token = /\s*(?:(\d+(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?|([a-z]+)|([+*/^(),-]))/y;
+  const input = source.trim().toLowerCase();
+  while (token.lastIndex < input.length) {
+    const m = token.exec(input);
+    if (!m) throw new Error('未対応の文字があります。');
+    parts.push(m[1] ? Number(m[1] + (m[2] || '')) : (m[3] || m[4]));
+    if (parts.length > 160) throw new Error('数式が複雑すぎます。');
+  }
+  const node = (calc, a, b = a) => {
+    if (!Number.isFinite(a) || !Number.isFinite(b) || Math.max(Math.abs(a), Math.abs(b)) > LIMIT)
+      throw new Error('計算値が範囲を超える可能性があります。');
+    return {calc, a, b};
+  };
+  let i = 0;
+  function take(expected) {
+    if (parts[i] === expected) { i++; return true; }
+    return false;
+  }
+  function demand(expected) {
+    if (!take(expected)) throw new Error(`「${expected}」が必要です。`);
+  }
+  function expr() {
+    let n = product();
+    while (parts[i] === '+' || parts[i] === '-') {
+      const op = parts[i++], l = n, r = product();
+      n = op === '+' ? node((x,y)=>l.calc(x,y)+r.calc(x,y), l.a+r.a, l.b+r.b)
+        : node((x,y)=>l.calc(x,y)-r.calc(x,y), l.a-r.b, l.b-r.a);
+    }
+    return n;
+  }
+  function product() {
+    let n = signed();
+    while (parts[i] === '*' || parts[i] === '/') {
+      const op = parts[i++], l = n, r = signed();
+      if (op === '/' && r.a <= 0 && r.b >= 0)
+        throw new Error('分母が0になる可能性があります（xとyは0〜1）。');
+      const values = [l.a,l.b].flatMap(a=>[r.a,r.b].map(b=>op==='*'?a*b:a/b));
+      n = node((x,y)=>op==='*'?l.calc(x,y)*r.calc(x,y):l.calc(x,y)/r.calc(x,y), Math.min(...values), Math.max(...values));
+    }
+    return n;
+  }
+  function signed() {
+    if (take('+')) return signed();
+    if (take('-')) {
+      const a = signed();
+      return node((x,y)=>-a.calc(x,y), -a.b, -a.a);
+    }
+    const b = primary();
+    if (!take('^')) return b;
+    const p = parts[i++];
+    if (!Number.isInteger(p) || p < 0 || p > 8) throw new Error('指数は0〜8の整数を指定してください。');
+    const values = [b.a ** p, b.b ** p];
+    if (p > 0 && p % 2 === 0 && b.a <= 0 && b.b >= 0) values.push(0);
+    return node((x,y)=>b.calc(x,y)**p, Math.min(...values), Math.max(...values));
+  }
+  function primary() {
+    if (take('(')) { const n=expr(); demand(')'); return n; }
+    const t = parts[i++];
+    if (typeof t === 'number') return node(()=>t,t);
+    if (t === 'x') return node(x=>x, 0, 1);
+    if (t === 'y') return node((x,y)=>y, 0, 1);
+    if (t === 'pi') return node(()=>Math.PI,Math.PI);
+    if (t === 'e') return node(()=>Math.E,Math.E);
+    if (!['sin','cos','exp','abs','sqrt','min','max'].includes(t))
+      throw new Error('数値、x、y、または対応する関数を入力してください。');
+    demand('(');
+    const a = expr();
+    if (t === 'min' || t === 'max') {
+      demand(','); const b = expr(); demand(')');
+      const f=t==='min'?Math.min:Math.max;
+      return node((x,y)=>f(a.calc(x,y),b.calc(x,y)),f(a.a,b.a),f(a.b,b.b));
+    }
+    demand(')');
+    if (t==='sin' || t==='cos') return node((x,y)=>Math[t](a.calc(x,y)),-1,1);
+    if (t==='exp') return node((x,y)=>Math.exp(a.calc(x,y)),Math.exp(a.a),Math.exp(a.b));
+    if (t==='sqrt') {
+      if (a.a<0) throw new Error('平方根の中が負になる可能性があります。');
+      return node((x,y)=>Math.sqrt(a.calc(x,y)),Math.sqrt(a.a),Math.sqrt(a.b));
+    }
+    return node((x,y)=>Math.abs(a.calc(x,y)),a.a<=0&&a.b>=0?0:Math.min(Math.abs(a.a),Math.abs(a.b)),Math.max(Math.abs(a.a),Math.abs(a.b)));
+  }
+  const result = expr();
+  if (i !== parts.length) throw new Error('演算子または括弧を確認してください。');
+  return (x,y) => {
+    if (![x,y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
+      throw new Error('xとyは0〜1の範囲で入力してください。');
+    return result.calc(x,y);
+  };
+}
+
+export function makeObjective({difficulty='normal',seed='',formula=''}={}) {
+  const key = String(seed).trim() || String(globalThis.crypto?.randomUUID?.() ?? Date.now());
+  if (String(formula).trim()) return {seed:key, formula:String(formula).trim(), family:'custom', evaluate:compileFormula(formula)};
+  const rand=rngFor(key+':'+difficulty);
+  const c=()=> (0.15+rand()*0.7).toFixed(3);
+  const f=(lo,hi)=>Number((lo+(hi-lo)*rand()).toFixed(3));
+  const a=c(), b=c(), d=c(), e=c();
+  const gauss=(cx,cy,w,h)=>`exp(-${w}*(x-${cx})^2-${h}*(y-${cy})^2)`;
+  const easy=[
+    ['parabola',`100-${f(24,52)}*(x-${a})^2-${f(24,52)}*(y-${b})^2`],
+    ['bell',`30+70*${gauss(a,b,f(6,15),f(6,15))}`],
+    ['tilted',`100-${f(12,23)}*((x-${a})+${f(.2,.7)}*(y-${b}))^2-${f(18,42)}*(y-${b})^2`],
+  ];
+  const normal=[
+    ['double-bell',`20+${f(52,74)}*${gauss(a,b,f(18,29),f(14,32))}+${f(20,49)}*${gauss(d,e,f(14,32),f(16,35))}`],
+    ['ripple',`50+${f(15,32)}*sin(${f(9,17)}*(x-${a}))*cos(${f(6,13)}*(y-${b}))+${f(5,19)}*${gauss(d,e,10,10)}`],
+    ['ridge',`90-${f(35,59)}*(y-${b}-.28*sin(${f(5,9)}*(x-${a})))^2-${f(12,33)}*(x-${d})^2`],
+  ];
+  const hard=[
+    ['ripple-spike',`35+${f(40,61)}*${gauss(a,b,f(65,110),f(65,110))}+${f(12,22)}*cos(${f(14,28)}*(x+y))*sin(${f(16,24)}*(x-y))`],
+    ['multiscale',`30+45*${gauss(a,b,f(70,120),f(70,120))}+32*${gauss(d,e,f(19,50),f(25,60))}+12*sin(${f(12,20)}*x)*cos(${f(16,25)}*y)`],
+    ['folded',`55+19*sin(${f(10,18)}*x+${f(5,10)}*cos(11*y))*cos(${f(10,18)}*y)-18*abs(x-y-${a}+.5)+28*${gauss(d,e,75,98)}`],
+  ];
+  const list=difficulty==='easy'?easy:difficulty==='hard'?hard:normal;
+  const [family, expression]=list[Math.floor(rand()*list.length)];
+  return {seed:key, formula:expression, family, evaluate:compileFormula(expression)};
+}
+
+const kernel = (p,q) => {
+  const r=Math.hypot(p.x-q.x,p.y-q.y)*7;
+  return (1+r+r*r/3)*Math.exp(-r);
+};
+function gp(observations) {
+  const n=observations.length;
+  const mean=observations.reduce((s,p)=>s+p.value,0)/n;
+  const scale=Math.sqrt(observations.reduce((s,p)=>s+sq(p.value-mean),0)/n)||1;
+  const ys=observations.map(p=>(p.value-mean)/scale), lower=[];
+  for (let i=0;i<n;i++) {
+    const row=[];
+    for (let j=0;j<=i;j++) {
+      let t=kernel(observations[i],observations[j])+(i===j?1e-6:0);
+      for (let k=0;k<j;k++) t-=row[k]*(i===j ? row[k] : lower[j][k]);
+      row.push(i===j?Math.sqrt(Math.max(t,1e-12)):t/lower[j][j]);
+    }
+    lower.push(row);
+  }
+  const solve=b=>{
+    const z=[];
+    for (let i=0;i<n;i++) {
+      let t=b[i];
+      for (let j=0;j<i;j++) t-=lower[i][j]*z[j];
+      z.push(t/lower[i][i]);
+    }
+    return z;
+  };
+  const z=solve(ys), best=Math.max(...ys);
+  return p=>{
+    const v=solve(observations.map(q=>kernel(p,q)));
+    let m=0,s=1;
+    for (let i=0;i<n;i++) { m+=z[i]*v[i]; s-=v[i]*v[i]; }
+    return [m,Math.sqrt(Math.max(0,s)),best];
+  };
+}
+const density=x=>Math.exp(-0.5*x*x)/Math.sqrt(2*Math.PI);
+const cdf=x=>{
+  const t=1/(1+.2316419*Math.abs(x));
+  const tail=density(x)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+1.330274429*t))));
+  return x<0?tail:1-tail;
+};
+export function suggestMove(strategy, observations=[], {seed='', turn=observations.length}={}) {
+  const seen=new Set(observations.map(p=>`${round(p.x)},${round(p.y)}`));
+  const data=observations.filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+  const rand=rngFor(`${seed}:${strategy}:${turn}:cpu`);
+  const fresh=(x,y)=>({x:round(x),y:round(y)});
+  const valid=p=>!seen.has(`${p.x},${p.y}`);
+  const random=()=>fresh(rand(),rand());
+  const grid=()=>{
+    // Radical-inverse coordinates sample uncovered cells without oracle calls.
+    function inverse(k,base) { let x=0,f=1/base;while(k){x+=(k%base)*f;k=Math.floor(k/base);f/=base;}return x; }
+    for (let k=Math.max(1,turn+1);k<turn+10020;k++) {
+      const p=fresh(inverse(k,2),inverse(k,3));
+      if(valid(p)) return p;
+    }
+    return random();
+  };
+  if(strategy==='grid') return grid();
+  if(strategy==='random'||data.length<3) {
+    for(let i=0;i<256;i++){const p=random();if(valid(p))return p;}
+    return grid();
+  }
+  const top=data.slice().sort((a,b)=>b.value-a.value)[0];
+  if(strategy==='hill') {
+    const radius=Math.max(.025,.3/Math.sqrt(1+turn/3));
+    if(rand()<.14) { const p=random();if(valid(p))return p; }
+    for(let i=0;i<100;i++){const p=fresh(top.x+(rand()-.5)*2*radius,top.y+(rand()-.5)*2*radius);if(valid(p))return p;}
+    return grid();
+  }
+  const predict=gp(data.length>70?[...data.slice(-69),top]:data);
+  let best=null,max=-Infinity;
+  for(let i=0;i<320;i++){
+    const p=i<240?random():fresh(top.x+(rand()-.5)*.22,top.y+(rand()-.5)*.22);
+    if(!valid(p))continue;
+    const [m,s,b]=predict(p), delta=m-b-.02;
+    const score=strategy==='gp-ucb'?m+2*s:(s>1e-8?delta*cdf(delta/s)+s*density(delta/s):Math.max(0,delta));
+    if(score>max){max=score;best=p;}
+  }
+  return best??grid();
+}

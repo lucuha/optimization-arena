@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compileFormula,makeObjective,suggestMove} from './engine.mjs';
+
+test('formulas obey precedence and generated values are replayable',()=>{
+  assert.equal(compileFormula('max(x,y) - -x^2 + min(3, sqrt(4)) ')(.5,.7),2.95);
+  for (const level of ['easy','normal','hard']) {
+    const families=new Set();
+    for(let key=0;key<70;key++){
+      const opts={difficulty:level,seed:'test-'+key};
+      const a=makeObjective(opts), b=makeObjective(opts);
+      families.add(a.family);
+      assert.equal(a.formula,b.formula);
+      assert.equal(a.evaluate(.31,.82),b.evaluate(.31,.82));
+      assert.equal(a.evaluate(0,0),compileFormula(a.formula)(0,0));
+      for(let i=0;i<=10;i++)for(let j=0;j<=10;j++) assert.ok(Number.isFinite(a.evaluate(i/10,j/10)));
+    }
+    assert.equal(families.size,3);
+  }
+});
+
+test('custom formula permits safe functions and rejects singular or executable input',()=>{
+  assert.equal(makeObjective({formula:'exp(-x^2-y^2) / (x+1)'}).evaluate(0,0),1);
+  for(const s of ['1/(x-.3141)','sqrt(x-1)','exp(54)','x^0.5','x^99','constructor(x)','x;alert(1)','x+=y','y[0]','sqrt(x,y)','1e+99','1/exp(-900)'])
+    assert.throws(()=>compileFormula(s),s);
+  assert.throws(()=>compileFormula('x+y')(-0.01,0));
+});
+
+test('each solver proposes reproducible on-grid fresh points using only its own data',()=>{
+  for(const strategy of ['random','grid','hill','gp-ei','gp-ucb']){
+    const history=[], points=new Set();
+    for(let turn=0;turn<30;turn++) {
+      const opts={seed:'fixture',turn};
+      const p=suggestMove(strategy,history,opts);
+      assert.deepEqual(p,suggestMove(strategy,history,opts));
+      assert.ok(p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1);
+      const key=JSON.stringify(p);
+      assert.ok(!points.has(key));
+      points.add(key);
+      history.push({...p,value:10-(p.x-.4)**2-(p.y-.6)**2});
+    }
+    if(strategy.startsWith('gp-')) assert.ok(Math.max(...history.map(p=>p.value))>9.99);
+  }
+});

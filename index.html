@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c131b">
+  <meta name="description" content="見えない目的関数の最高点を、同じ試行回数でCPUと競うブラウザーゲーム。">
+  <title>極値アリーナ | 目的関数最大化ゲーム</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="none"><path d="M5 31 15 17l5 8L29 8l6 23M5 34h30" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29" cy="8" r="3" fill="currentColor"/></svg>
+      </div>
+      <div>
+        <p class="eyebrow">OPTIMIZATION ARENA <span aria-hidden="true">/</span> 2D DUEL</p>
+        <h1>極値アリーナ</h1>
+        <p class="intro">見えない関数の最高点を、CPUより先に見つけよう。</p>
+      </div>
+    </header>
+
+    <section class="panel setup" id="setup-panel" aria-labelledby="setup-title">
+      <div class="section-head">
+        <p class="eyebrow">01 / MATCH SETUP</p>
+        <h2 id="setup-title">対戦の設定</h2>
+        <p>座標 X・Y を選ぶたびにスコアが分かります。CPUと同じ試行回数で、最も高いスコアを出した方が勝ちです。</p>
+      </div>
+      <form id="setup">
+        <div class="field-grid">
+          <label class="field" for="difficulty"><span>目的関数の難易度</span>
+            <select id="difficulty" name="difficulty">
+              <option value="easy">かんたん</option>
+              <option value="normal" selected>ふつう</option>
+              <option value="hard">むずかしい</option>
+              <option value="custom">自由設定</option>
+            </select>
+            <small>難易度に応じて山の数や形が変わります。</small>
+          </label>
+          <label class="field" for="strategy"><span>CPUの探索方法</span>
+            <select id="strategy" name="strategy">
+              <option value="gp-ei">ガウス過程ベイズ最適化（EI）</option>
+              <option value="gp-ucb">ガウス過程ベイズ最適化（UCB）</option>
+              <option value="random">ランダム探索</option>
+              <option value="hill">山登り法</option>
+              <option value="grid">格子探索</option>
+            </select>
+            <small>CPUには関数を教えず、自分の試行結果だけを渡します。</small>
+          </label>
+          <label class="field" for="budget"><span>試行回数 <span class="muted">／ 人</span></span>
+            <input id="budget" name="budget" type="number" min="3" max="50" step="1" value="12" required inputmode="numeric">
+          </label>
+          <label class="field" for="seed"><span>シード <span class="muted">（任意）</span></span>
+            <input id="seed" name="seed" type="text" maxlength="80" spellcheck="false" autocomplete="off" placeholder="空欄なら毎回ランダム">
+            <small>同じシードと設定で同じ問題を再現できます。</small>
+          </label>
+        </div>
+        <details class="custom" id="custom">
+          <summary>自由設定の数式</summary>
+          <label class="field" for="formula"><span>目的関数 f(x, y)</span>
+            <textarea id="formula" name="formula" rows="3" spellcheck="false" autocomplete="off" aria-describedby="formula-help">1 - (x - 0.7)^2 - 2 * (y - 0.3)^2</textarea>
+            <small id="formula-help">自由設定を選ぶと使われます。x・y の範囲は 0〜1。掛け算は <code>*</code> で書きます。</small>
+          </label>
+        </details>
+        <div class="setup-actions">
+          <button class="button primary" type="submit" id="start">対戦を開始 <span aria-hidden="true">↗</span></button>
+          <div id="setup-error" class="error" role="alert"></div>
+        </div>
+      </form>
+    </section>
+
+    <section id="game" hidden aria-labelledby="game-title">
+      <div class="game-head">
+        <div>
+          <p class="eyebrow">02 / SEARCH FIELD</p>
+          <h2 id="game-title">探索フィールド</h2>
+        </div>
+        <button id="restart" class="button subtle" type="button">設定に戻る</button>
+      </div>
+      <div class="stats" aria-label="対戦の状況">
+        <div class="stat"><span>試行回数</span><strong id="round">0 / 12</strong></div>
+        <div class="stat player"><span>あなたの最高点</span><strong id="player-best">—</strong></div>
+        <div class="stat cpu"><span>CPUの最高点</span><strong id="cpu-best">—</strong></div>
+      </div>
+      <div class="arena">
+        <section class="panel board" aria-labelledby="map-title">
+          <div class="board-head">
+            <h3 id="map-title">座標マップ</h3>
+            <span class="pill">DOMAIN 0 — 1</span>
+          </div>
+          <p class="map-help" id="map-help">盤面をタップして座標を選択。数値でも入力できます。</p>
+          <div class="map-frame">
+            <div class="axis axis-y" aria-hidden="true"><b>Y</b><span>1</span><span>0.5</span><span>0</span></div>
+            <svg id="map" viewBox="0 0 1000 1000" role="img" aria-labelledby="map-title" aria-describedby="map-help" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="axis axis-x" aria-hidden="true"><span>0</span><span>0.5</span><span>1</span><b>X</b></div>
+          </div>
+          <ul class="legend" aria-label="マップの凡例">
+            <li><i class="you" aria-hidden="true"></i>あなた</li>
+            <li><i class="opponent" aria-hidden="true"></i>CPU</li>
+            <li><i class="cursor" aria-hidden="true"></i>選択中</li>
+          </ul>
+        </section>
+        <aside class="panel controls" aria-labelledby="controls-title">
+          <p class="eyebrow">YOUR MOVE</p>
+          <h3 id="controls-title">次に試す座標</h3>
+          <form id="guess">
+            <div class="xy">
+              <label class="field" for="x"><span>X</span>
+                <input id="x" name="x" type="number" step="any" min="0" max="1" value="0.5" required inputmode="decimal">
+              </label>
+              <label class="field" for="y"><span>Y</span>
+                <input id="y" name="y" type="number" step="any" min="0" max="1" value="0.5" required inputmode="decimal">
+              </label>
+            </div>
+            <button id="submit" class="button primary" type="submit">この座標を試す</button>
+          </form>
+          <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+          <div id="result" class="result" hidden aria-live="polite"></div>
+          <button class="button subtle" id="reveal" type="button" hidden>関数と山の形を見る</button>
+          <p class="note">地形は対戦が終わるまで非公開。記録を見ながら、次の一手を決めましょう。</p>
+        </aside>
+      </div>
+
+      <section class="panel log" aria-labelledby="log-title">
+        <div class="board-head">
+          <h3 id="log-title">試行ログ</h3>
+          <span class="pill">MATCH HISTORY</span>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="試行ごとの座標とスコア">
+          <table>
+            <thead><tr><th scope="col">回</th><th scope="col">あなたの X / Y</th><th scope="col">あなたの得点</th><th scope="col">CPUの X / Y</th><th scope="col">CPUの得点</th></tr></thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+    <footer><span>極値アリーナ</span><span>探索ゲーム · 2変数 / 最大化</span></footer>
+    <noscript><p class="panel">遊ぶにはブラウザーの JavaScript を有効にしてください。</p></noscript>
+  </main>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

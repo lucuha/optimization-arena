@@ -48,8 +48,8 @@ function plots() {
   svg.replaceChildren();
   $('peak-legend').hidden=!game.revealed;
   const max = game.revealed ? drawHeat() : null;
-  const marks = [[game.player,'player-point'],[game.cpu,'cpu-point']].flatMap(([list,cls]) =>
-    list.map((p,i)=>({p,cls,turn:i+1,who:cls==='player-point'?'あなた':'CPU',top:p===best(list),latest:i===list.length-1})));
+  const topPoint=best(game.player);
+  const marks=game.player.map((p,i)=>({p,cls:'player-point',turn:i+1,who:'あなた',top:p===topPoint,latest:i===game.player.length-1}));
   plotMarks=marks;
   const scores = marks.map(m=>m.p.value);
   const lo=Math.min(...scores), hi=Math.max(...scores);
@@ -96,7 +96,7 @@ function drawHeat() {
   svg.append(group);
   const boundaries=Array.from({length:cells+1},(_,i)=>i/cells).flatMap(u=>
     [[u,0],[u,1],[0,u],[1,u]].map(([x,y])=>({x,y,value:game.obj.evaluate(x,y)})));
-  let peak=best([max,...boundaries,...game.player,...game.cpu]);
+  let peak=best([max,...boundaries,...game.player]);
   for(let step=1/cells;step>=.0001;step*=.25) {
     const candidates=[];
     for(let dx=-3;dx<=3;dx++) for(let dy=-3;dy<=3;dy++) {
@@ -150,7 +150,8 @@ $('setup').addEventListener('submit', e => {
   $('latest-trial').hidden=true; $('latest-trial').replaceChildren();
   $('result').hidden=true; $('result').replaceChildren(); $('reveal').hidden=true;
   $('submit').disabled=$('x').disabled=$('y').disabled=false;
-  for(const who of ['player','cpu']) { $(who+'-best').textContent='—'; $(who+'-best-xy').textContent='座標 —'; }
+  $('player-best').textContent=$('cpu-best').textContent='—';
+  $('player-best-xy').textContent='座標 —';
   $('round').textContent=`0 / ${budget}`;
   $('status').textContent='座標を選んで最初の試行を始めてください。';
   place(.5,.5);
@@ -221,10 +222,9 @@ $('guess').addEventListener('submit', e => {
     const pBest=best(game.player), cBest=best(game.cpu);
     const a=pBest.value,b=cBest.value;
     $('player-best-xy').textContent=axes(pBest);
-    $('cpu-best-xy').textContent=axes(cBest);
     $('player-best').textContent=fmt(a);$('cpu-best').textContent=fmt(b);
     const row=document.createElement('tr');
-    for (const value of [n,coord(p),fmt(p.value),coord(c),fmt(c.value)]) {
+    for (const value of [n,coord(p),fmt(p.value),fmt(c.value)]) {
       const td=document.createElement('td');td.textContent=value;row.append(td);
     }
     row.classList.add('latest-row');
@@ -235,7 +235,7 @@ $('guess').addEventListener('submit', e => {
     const yours = document.createElement('span');
     const theirs = document.createElement('span');
     yours.textContent = `あなた ${fmt(p.value)}  ·  (${coord(p)})`;
-    theirs.textContent = `CPU ${fmt(c.value)}  ·  (${coord(c)})`;
+    theirs.textContent = `CPU ${fmt(c.value)}`;
     $('latest-trial').hidden=false;
     $('latest-trial').replaceChildren(heading,yours,theirs);
     $('status').textContent='';

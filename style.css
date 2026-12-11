@@ -105,10 +105,8 @@ summary { color: var(--mint); cursor: pointer; padding: .45rem 0; min-height: 44
 .legend li { display: flex; align-items: center; gap: .35rem; }
 .legend i { width: .74rem; height: .74rem; border-radius: 50%; display: inline-block; }
 .legend .you { background: var(--mint); }
-.legend .opponent { background: var(--cpu); }
 .legend .cursor { border: 1.5px solid white; }
 .player-point { fill: var(--mint); stroke: #08251e; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
-.cpu-point { fill: var(--cpu); stroke: #291708; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
 .selected-point { fill: #f3ffff15; stroke: #f3ffff; stroke-width: 2px; vector-effect: non-scaling-stroke; }
 .peak-point { fill: #f9f9ff; stroke: #573399; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
 .heat { shape-rendering: crispEdges; }
@@ -126,7 +124,7 @@ table { border-collapse: collapse; width: 100%; min-width: 395px; text-align: le
 th, td { padding: .65rem .52rem; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); white-space: nowrap; }
 td:nth-child(3) { color: var(--mint); }
-td:nth-child(5) { color: var(--cpu); }
+td:nth-child(4) { color: var(--cpu); }
 footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; margin: 1.5rem 0 0; color: var(--muted); font-size: .75rem; }
 @media (max-width: 680px) {
   .shell { width: calc(100% - 26px); padding-top: 1.75rem; }

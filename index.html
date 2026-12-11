@@ -85,8 +85,8 @@
       </div>
       <div class="stats" aria-label="対戦の状況">
         <div class="stat"><span>試行回数</span><strong id="round">0 / 12</strong></div>
-        <div class="stat player"><span>あなたの最高点</span><strong id="player-best">—</strong><small id="player-best-xy" class="best-xy">座標 —</small></div>
-        <div class="stat cpu"><span>CPUの最高点</span><strong id="cpu-best">—</strong></div>
+        <div class="stat player"><span id="player-best-label">あなたの最高点</span><strong id="player-best">—</strong><small id="player-best-xy" class="best-xy">座標 —</small></div>
+        <div class="stat cpu"><span id="cpu-best-label">CPUの最高点</span><strong id="cpu-best">—</strong></div>
       </div>
       <div class="arena">
         <section class="panel board" aria-labelledby="map-title">
@@ -158,7 +158,7 @@
         </div>
         <p id="replay-scores"></p>
         <svg id="replay-chart" viewBox="0 0 520 160" role="img" aria-label="あなたとCPUの累積最高点の推移"></svg>
-        <p class="note"><span class="replay-you">● あなた</span>　<span class="replay-cpu">● CPU</span>　線はそれまでの最高点。対戦中は非公開のCPU座標も、リプレイで確認できます。</p>
+        <p class="note"><span class="replay-you">● あなた</span>　<span class="replay-cpu">● CPU</span>　<span id="replay-basis">線はそれまでの最高点。</span> 対戦中は非公開のCPU座標も、リプレイで確認できます。</p>
       </section>
 
       <section class="panel log" aria-labelledby="log-title">
@@ -177,6 +177,6 @@
     <footer><span>極値アリーナ</span><span>探索ゲーム · 2変数 / 最大化</span></footer>
     <noscript><p class="panel">遊ぶにはブラウザーの JavaScript を有効にしてください。</p></noscript>
   </main>
-  <script type="module" src="app.mjs"></script>
+  <script type="module" src="./app.mjs?v=truth1"></script>
 </body>
 </html>

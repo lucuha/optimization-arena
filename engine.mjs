@@ -336,3 +336,13 @@ export function suggestMove(strategy, observations=[], {seed='', turn=observatio
   }
   return best??grid();
 }
+
+/** Find the best evaluated coordinate, ignoring observation noise at settlement. */
+export function bestTrial(trials, evaluate) {
+  let top = null;
+  for (const trial of trials) {
+    const value = evaluate ? evaluate(trial.x, trial.y) : trial.value;
+    if (top === null || value > top.value) top = {...trial, value};
+  }
+  return top;
+}

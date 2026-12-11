@@ -1,4 +1,4 @@
-import {makeObjective, suggestMove, automaticPlan, COMPLEX_NOISE_LIMIT, estimateField} from './engine.mjs';
+import {makeObjective, suggestMove, automaticPlan, COMPLEX_NOISE_LIMIT, estimateField, bestTrial} from './engine.mjs?v=truth1';
 
 const $ = id => document.getElementById(id);
 const svg = $('map');
@@ -29,7 +29,7 @@ function showPrevious(match) {
   const heading = document.createElement('strong');
   heading.textContent = '前回の対戦 · '+verdict(match.player,match.cpu);
   const line = document.createElement('span');
-  line.textContent = `あなた ${fmt(match.player)} ／ CPU ${fmt(match.cpu)}（${match.rounds}試行）`;
+  line.textContent = `あなた ${fmt(match.player)} ／ CPU ${fmt(match.cpu)}（${match.rounds}試行${match.basis==='true'?'・真値':match.basis?'':'・旧ルール'}）`;
   $('previous-match').replaceChildren(heading,line);
   $('previous-match').hidden=false;
 }
@@ -255,8 +255,11 @@ $('setup').addEventListener('submit', e => {
   $('player-best-xy').textContent='座標 —';
   $('round').textContent=`0 / ${budget}`;
   $('complex-play').hidden=!game.obj.noiseLimit;
+  $('player-best-label').textContent=game.obj.noiseLimit?'あなたの最高観測点':'あなたの最高点';
+  $('cpu-best-label').textContent=game.obj.noiseLimit?'CPUの最高観測点':'CPUの最高点';
+  $('replay-basis').textContent=game.obj.noiseLimit?'線とプロットはブレ込みの観測点。勝敗に使った最高真値は結果欄に表示します。':'線はそれまでの最高点。';
   $('complex-play').textContent=game.obj.noiseLimit
-    ? `Complex：毎回 ±${game.obj.noiseLimit} 点以内で変動。同じ座標を再試行できます。最高の観測スコアで勝負します。` : '';
+    ? `Complex：毎回 ±${game.obj.noiseLimit} 点以内で変動。同じ座標を再試行できます。対戦中は観測点、勝敗は試した座標の真値で決まります。` : '';
   $('status').textContent='座標を選んで最初の試行を始めてください。';
   place(.5,.5);
   $('x').focus({preventScroll:true});
@@ -353,11 +356,20 @@ $('guess').addEventListener('submit', e => {
     $('status').textContent='';
     if(n===game.budget) {
       game.verdict=document.createElement('strong');
-      game.verdict.textContent=verdict(a,b);
-      const match={player:a,cpu:b,rounds:n};
+      const evaluate=noisy ? (x,y)=>game.obj.evaluate(x,y) : undefined;
+      const judgedPlayer=bestTrial(game.player,evaluate), judgedCpu=bestTrial(game.cpu,evaluate);
+      game.verdict.textContent=verdict(judgedPlayer.value,judgedCpu.value);
+      const match={player:judgedPlayer.value,cpu:judgedCpu.value,rounds:n,basis:noisy?'true':'observed'};
       showPrevious(match);
       try { localStorage.setItem(storageKey,JSON.stringify(match)); } catch {}
       $('result').replaceChildren(game.verdict);
+      if(noisy) {
+        const decided=document.createElement('div');
+        decided.textContent=`勝敗に使った最高真値：あなた ${fmt(judgedPlayer.value)} ／ CPU ${fmt(judgedCpu.value)}`;
+        const coords=document.createElement('div');
+        coords.textContent=`あなた ${axes(judgedPlayer)} · CPU ${axes(judgedCpu)}`;
+        $('result').append(decided,coords);
+      }
       $('result').hidden=$('reveal').hidden=false;
       $('submit').disabled=$('x').disabled=$('y').disabled=true;
       $('reveal').focus({preventScroll:true});

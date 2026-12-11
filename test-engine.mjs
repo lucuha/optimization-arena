@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compileFormula,makeObjective,suggestMove,automaticPlan,automaticStage,estimateField} from './engine.mjs';
+import {compileFormula,makeObjective,suggestMove,automaticPlan,automaticStage,estimateField,bestTrial} from './engine.mjs';
 
 test('formulas obey precedence and generated values are replayable',()=>{
   assert.equal(compileFormula('max(x,y) - -x^2 + min(3, sqrt(4)) ')(.5,.7),2.95);
@@ -147,4 +147,17 @@ test('prediction reports original score units and distinguishes terrain from obs
   assert.ok(noise.mean>62&&noise.mean<72);
   assert.ok(noise.sd>0&&noise.observationSD>noise.sd);
   assert.ok(Math.abs(noise.observationSD**2-noise.sd**2-24)<1e-10);
+});
+
+test('settlement ignores lucky observations and repeated draws',()=>{
+  const p=[{x:.2,y:0,value:31},{x:.8,y:0,value:6},{x:.2,y:0,value:99}];
+  const c=[{x:.6,y:0,value:85}];
+  const truth=x=>x*10;
+  assert.ok(bestTrial(p).value>bestTrial(c).value);
+  assert.equal(bestTrial(p,truth).x,.8);
+  assert.ok(bestTrial(p,truth).value>bestTrial(c,truth).value);
+  assert.ok(bestTrial(p.slice(0,1),truth).value<bestTrial(c,truth).value);
+  assert.equal(bestTrial(p,truth).value,bestTrial([{x:.8,y:0,value:-999}],truth).value);
+  assert.equal(p[1].value,6);
+  assert.equal(bestTrial([]),null);
 });

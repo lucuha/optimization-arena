@@ -46,14 +46,20 @@ $('difficulty').addEventListener('change', () => { $('custom').open = $('difficu
 
 function plots() {
   hideTooltip();
-  svg.replaceChildren();
-  const heatVisible=game.revealed && replayFrame===null;
+  for(const child of Array.from(svg.children)) if(child!==game.terrain?.layer) child.remove();
+  const heatVisible=game.revealed;
   $('peak-legend').hidden=!heatVisible;
   if(game.player.length===game.budget) {
-    $('reveal').textContent=game.revealed?'地形表示に戻る':'関数と山の形を見る';
-    $('reveal').hidden=heatVisible;
+    $('reveal').textContent=heatVisible?'地形を隠す':'関数と地形を表示';
+    $('reveal').setAttribute('aria-pressed',String(heatVisible));
+    $('reveal').hidden=false;
   }
-  const max = heatVisible ? drawHeat() : null;
+  if (heatVisible && !game.terrain) game.terrain=buildTerrain();
+  if(game.terrain){
+    if(heatVisible && !game.terrain.layer.parentNode) svg.prepend(game.terrain.layer);
+    if(!heatVisible) game.terrain.layer.remove();
+  }
+  const max=heatVisible?game.terrain.peak:null;
   const shown=replayFrame===null?game.player:game.player.slice(0,replayFrame);
   const topPoint=best(shown);
   const marks=shown.map((p,i)=>({p,cls:'player-point',turn:i+1,who:'あなた',top:p===topPoint,latest:i===shown.length-1}));
@@ -79,6 +85,7 @@ function plots() {
   const xy = read();
   if (xy && game.player.length < game.budget) svg.append(point(xy,'selected-point',20));
   if (max) renderPeak(max);
+  else if(game.terrain?.detail?.isConnected) $('result').replaceChildren(game.verdict);
 }
 
 function read() {
@@ -91,7 +98,7 @@ function place(x,y) {
   $('y').value = Math.max(0,Math.min(1,y)).toFixed(3);
   plots();
 }
-function drawHeat() {
+function buildTerrain() {
   const cells=40, points=[];
   for(let j=0;j<cells;j++) for(let i=0;i<cells;i++) {
     const x=(i+.5)/cells, y=1-(j+.5)/cells;
@@ -105,7 +112,6 @@ function drawHeat() {
     group.append(node('rect',{x:q.i*size/cells,y:q.j*size/cells,width:size/cells,height:size/cells,
       fill:`hsl(${230-185*t} 70% ${24+38*t}%)`}));
   }
-  svg.append(group);
   const boundaries=Array.from({length:cells+1},(_,i)=>i/cells).flatMap(u=>
     [[u,0],[u,1],[0,u],[1,u]].map(([x,y])=>({x,y,value:game.obj.evaluate(x,y)})));
   let peak=best([max,...boundaries,...game.player]);
@@ -118,10 +124,11 @@ function drawHeat() {
     }
     peak=best([peak,...candidates]);
   }
-  return peak;
+  return {layer:group,peak};
 }
 function renderPeak(max) {
   svg.append(point(max,'peak-point',18));
+  if(game.terrain.detail?.isConnected) return;
   const detail = document.createElement('div');
   const label = document.createElement('p');
   label.textContent = `地形の推定最大：${fmt(max.value)} 点 · ${axes(max)}（格子探索と周辺の精査による近似）`;
@@ -137,6 +144,7 @@ function renderPeak(max) {
     link.textContent='同じ地形をもう一度';
     detail.append(link);
   }
+  game.terrain.detail=detail;
   $('result').replaceChildren(game.verdict,detail);
 }
 
@@ -301,10 +309,10 @@ function drawReplayChart(n){
     chart.append(node('circle',{cx,cy,r:4,class:cls}));
   }
 }
-function showReplay(n, showCpu=true) {
+function showReplay(n) {
   if(!game || game.player.length!==game.budget) return;
   const final=n===game.budget;
-  replayFrame=showCpu?n:null;
+  replayFrame=n;
   $('replay-frame').value=n;
   $('replay-progress').textContent=`${n} / ${game.budget}`;
   const a=game.player[n-1],b=game.cpu[n-1];
@@ -314,7 +322,7 @@ function showReplay(n, showCpu=true) {
   $('cpu-best').textContent=fmt(cBest.value);
   $('player-best-xy').textContent=axes(pBest);
   showTrial(n,a,b,!final);
-  $('replay-scores').textContent=`第${n}回の得点　あなた ${fmt(a.value)} ／ CPU ${fmt(b.value)}${showCpu?`（${axes(b)}）`:''}`;
+  $('replay-scores').textContent=`第${n}回の得点　あなた ${fmt(a.value)} ／ CPU ${fmt(b.value)}（${axes(b)}）`;
   drawReplayChart(n);
   plots();
   if(final) stopReplay();
@@ -338,7 +346,7 @@ $('replay-frame').addEventListener('input',()=>{stopReplay();showReplay(Number($
 $('replay-end').addEventListener('click',()=>{if(game) showReplay(game.budget);});
 $('reveal').addEventListener('click',()=>{
   if(game && game.player.length===game.budget){
-    game.revealed=true; showReplay(game.budget,false); $('reveal').hidden=true;
+    game.revealed=!game.revealed; plots();
   }
 });
 $('restart').addEventListener('click',()=>{

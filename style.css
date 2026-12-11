@@ -174,3 +174,6 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2
 .replay-cpu { color:var(--cpu); }
 #replay-chart polyline { fill:none; stroke:currentColor; stroke-width:2.5px; vector-effect:non-scaling-stroke; }
 #replay-chart circle { fill:currentColor; }
+.legend .replay-cpu-key { background:var(--cpu); }
+.cpu-point { fill:var(--cpu); stroke:#291708; stroke-width:2.5px; vector-effect:non-scaling-stroke; }
+.cpu-point.best-point { stroke:#fff; }

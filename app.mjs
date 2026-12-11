@@ -49,12 +49,21 @@ function plots() {
   svg.replaceChildren();
   const heatVisible=game.revealed && replayFrame===null;
   $('peak-legend').hidden=!heatVisible;
+  if(game.player.length===game.budget) {
+    $('reveal').textContent=game.revealed?'地形表示に戻る':'関数と山の形を見る';
+    $('reveal').hidden=heatVisible;
+  }
   const max = heatVisible ? drawHeat() : null;
   const shown=replayFrame===null?game.player:game.player.slice(0,replayFrame);
   const topPoint=best(shown);
   const marks=shown.map((p,i)=>({p,cls:'player-point',turn:i+1,who:'あなた',top:p===topPoint,latest:i===shown.length-1}));
+  if(replayFrame!==null){
+    const cpu=game.cpu.slice(0,replayFrame), cpuBest=best(cpu);
+    marks.push(...cpu.map((p,i)=>({p,cls:'cpu-point',turn:i+1,who:'CPU',top:p===cpuBest,latest:i===cpu.length-1})));
+  }
+  $('replay-cpu-legend').hidden=replayFrame===null;
   plotMarks=marks;
-  const scores = game.player.map(p=>p.value);
+  const scores = (replayFrame===null?game.player:[...game.player,...game.cpu]).map(p=>p.value);
   const lo=Math.min(...scores), hi=Math.max(...scores);
   const floor = Number($('opacity-floor').value)/100;
   for (const [i,{p,cls,top,who,turn}] of marks.sort((a,b)=>a.p.value-b.p.value).entries()) {
@@ -292,10 +301,10 @@ function drawReplayChart(n){
     chart.append(node('circle',{cx,cy,r:4,class:cls}));
   }
 }
-function showReplay(n) {
+function showReplay(n, showCpu=true) {
   if(!game || game.player.length!==game.budget) return;
   const final=n===game.budget;
-  replayFrame=final?null:n;
+  replayFrame=showCpu?n:null;
   $('replay-frame').value=n;
   $('replay-progress').textContent=`${n} / ${game.budget}`;
   const a=game.player[n-1],b=game.cpu[n-1];
@@ -305,7 +314,7 @@ function showReplay(n) {
   $('cpu-best').textContent=fmt(cBest.value);
   $('player-best-xy').textContent=axes(pBest);
   showTrial(n,a,b,!final);
-  $('replay-scores').textContent=`第${n}回の得点　あなた ${fmt(a.value)} ／ CPU ${fmt(b.value)}`;
+  $('replay-scores').textContent=`第${n}回の得点　あなた ${fmt(a.value)} ／ CPU ${fmt(b.value)}${showCpu?`（${axes(b)}）`:''}`;
   drawReplayChart(n);
   plots();
   if(final) stopReplay();
@@ -313,7 +322,7 @@ function showReplay(n) {
 function playReplay(){
   stopReplay();
   const n=Number($('replay-frame').value);
-  if(n>=game.budget) showReplay(1);
+  if(n>=game.budget) showReplay(1); else showReplay(n);
   $('replay-play').textContent='一時停止';
   const delay=Math.max(220,Math.min(650,Math.round(6600/game.budget)));
   replayTimer=setInterval(()=>showReplay(Number($('replay-frame').value)+1),delay);
@@ -329,7 +338,7 @@ $('replay-frame').addEventListener('input',()=>{stopReplay();showReplay(Number($
 $('replay-end').addEventListener('click',()=>{if(game) showReplay(game.budget);});
 $('reveal').addEventListener('click',()=>{
   if(game && game.player.length===game.budget){
-    game.revealed=true; showReplay(game.budget); $('reveal').hidden=true;
+    game.revealed=true; showReplay(game.budget,false); $('reveal').hidden=true;
   }
 });
 $('restart').addEventListener('click',()=>{

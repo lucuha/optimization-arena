@@ -100,6 +100,7 @@
           </div>
           <ul class="legend" aria-label="マップの凡例">
             <li><i class="you" aria-hidden="true"></i>あなた</li>
+            <li id="replay-cpu-legend" hidden><i class="replay-cpu-key" aria-hidden="true"></i>CPU（リプレイ）</li>
             <li><i class="cursor" aria-hidden="true"></i>選択中</li>
             <li><i class="last-key" aria-hidden="true"></i>直前の点</li>
             <li id="peak-legend" hidden><i class="peak-key" aria-hidden="true"></i>地形の推定最大点</li>
@@ -142,7 +143,7 @@
         </div>
         <p id="replay-scores"></p>
         <svg id="replay-chart" viewBox="0 0 520 160" role="img" aria-label="あなたとCPUの累積最高点の推移"></svg>
-        <p class="note"><span class="replay-you">● あなた</span>　<span class="replay-cpu">● CPU</span>　線はそれまでの最高点。座標マップにはあなたの点だけを表示します。</p>
+        <p class="note"><span class="replay-you">● あなた</span>　<span class="replay-cpu">● CPU</span>　線はそれまでの最高点。対戦中は非公開のCPU座標も、リプレイで確認できます。</p>
       </section>
 
       <section class="panel log" aria-labelledby="log-title">

@@ -6,6 +6,9 @@ const ns = 'http://www.w3.org/2000/svg';
 const size = 1000;
 const score = new Intl.NumberFormat('ja-JP', {maximumSignificantDigits: 7});
 let game;
+let plotMarks=[];
+const tooltip = $('point-tooltip');
+const hideTooltip = () => { tooltip.hidden=true; };
 const fmt = n => n == null ? '—' : score.format(n);
 const best = list => list.reduce((a,b) => !a || b.value > a.value ? b : a, null);
 const k = ({x,y}) => `${x},${y}`;
@@ -40,16 +43,23 @@ if (search.get('seed')) $('seed').value = search.get('seed').slice(0,80);
 $('difficulty').addEventListener('change', () => { $('custom').open = $('difficulty').value === 'custom'; });
 
 function plots() {
+  hideTooltip();
   svg.replaceChildren();
   if (game.revealed) drawHeat();
   const marks = [[game.player,'player-point'],[game.cpu,'cpu-point']].flatMap(([list,cls]) =>
-    list.map((p,i)=>({p,cls,top:p===best(list),latest:i===list.length-1})));
+    list.map((p,i)=>({p,cls,turn:i+1,who:cls==='player-point'?'あなた':'CPU',top:p===best(list),latest:i===list.length-1})));
+  plotMarks=marks;
   const scores = marks.map(m=>m.p.value);
   const lo=Math.min(...scores), hi=Math.max(...scores);
   const floor = Number($('opacity-floor').value)/100;
-  for (const {p,cls,top} of marks.sort((a,b)=>a.p.value-b.p.value)) {
+  for (const [i,{p,cls,top,who,turn}] of marks.sort((a,b)=>a.p.value-b.p.value).entries()) {
     const alpha = hi>lo ? floor+(1-floor)*(p.value-lo)/(hi-lo) : 1;
-    svg.append(point(p,cls+(top?' best-point':''),top?17:13,alpha));
+    const marker = point(p,cls+(top?' best-point':''),top?17:13,alpha);
+    marker.dataset.mark=String(i);
+    marker.setAttribute('tabindex','0');
+    marker.setAttribute('role','img');
+    marker.setAttribute('aria-label',`${who} 第${turn}回、得点 ${fmt(p.value)}、座標 ${coord(p)}`);
+    svg.append(marker);
   }
   for (const {p,latest} of marks) if (latest) svg.append(point(p,'last-point',24));
   const xy = read();
@@ -128,9 +138,49 @@ $('setup').addEventListener('submit', e => {
   $('x').focus({preventScroll:true});
   $('game').scrollIntoView({block:'start'});
 });
+function showTooltip(mark, box) {
+  const frame=svg.parentElement.getBoundingClientRect();
+  const {p}=mark;
+  const matches=plotMarks.filter(m=>k(m.p)===k(p));
+  tooltip.replaceChildren(...matches.map(({p,who,turn})=>{
+    const row=document.createElement('div');
+    row.textContent=`${who} · 第${turn}回：${fmt(p.value)} 点`;
+    return row;
+  }));
+  tooltip.hidden=false;
+  const width=tooltip.offsetWidth,height=tooltip.offsetHeight;
+  const x=box.left-frame.left+p.x*box.width;
+  const y=box.top-frame.top+(1-p.y)*box.height;
+  tooltip.style.left=Math.max(0,Math.min(x-width/2,frame.width-width))+'px';
+  tooltip.style.top=(y>height+10?y-height-8:y+10)+'px';
+}
+function nearPoint(e,box) {
+  const radius=e.pointerType==='touch'?19:11;
+  let nearest=null, min=radius;
+  for (const mark of plotMarks) {
+    const p=mark.p;
+    const d=Math.hypot(e.clientX-box.left-p.x*box.width,e.clientY-box.top-(1-p.y)*box.height);
+    if (d<=min) { nearest=mark;min=d; }
+  }
+  return nearest;
+}
+svg.addEventListener('pointermove',e=>{
+  if (!game || e.pointerType==='touch') return;
+  const box=svg.getBoundingClientRect(), mark=nearPoint(e,box);
+  if(mark) showTooltip(mark,box); else hideTooltip();
+});
+svg.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch') hideTooltip();});
+svg.addEventListener('focusin',e=>{
+  const mark=plotMarks[Number(e.target.dataset.mark)];
+  if(mark) showTooltip(mark,svg.getBoundingClientRect());
+});
+svg.addEventListener('focusout',hideTooltip);
+svg.addEventListener('keydown',e=>{if(e.key==='Escape') hideTooltip();});
 svg.addEventListener('pointerup', e => {
-  if (!game || game.player.length>=game.budget) return;
-  const box=svg.getBoundingClientRect();
+  if (!game) return;
+  const box=svg.getBoundingClientRect(), mark=nearPoint(e,box);
+  if (e.pointerType==='touch' && mark) {showTooltip(mark,box);return;}
+  if(game.player.length>=game.budget){if(!mark) hideTooltip();return;}
   place((e.clientX-box.left)/box.width,1-(e.clientY-box.top)/box.height);
 });
 for (const id of ['x','y']) $(id).addEventListener('input',()=>{if(game) plots();});
@@ -164,9 +214,9 @@ $('guess').addEventListener('submit', e => {
     const theirs = document.createElement('span');
     yours.textContent = `あなた ${fmt(p.value)}  ·  (${coord(p)})`;
     theirs.textContent = `CPU ${fmt(c.value)}  ·  (${coord(c)})`;
-    $('latest-trial').replaceChildren(heading,yours,theirs);
     $('latest-trial').hidden=false;
-    $('status').textContent=`第${n}試行: あなた ${fmt(p.value)}、CPU ${fmt(c.value)}`;
+    $('latest-trial').replaceChildren(heading,yours,theirs);
+    $('status').textContent='';
     if(n===game.budget) {
       game.verdict=document.createElement('strong');
       game.verdict.textContent=verdict(a,b);

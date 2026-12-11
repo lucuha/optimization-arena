@@ -42,13 +42,15 @@
           </label>
           <label class="field" for="strategy"><span>CPUの探索方法</span>
             <select id="strategy" name="strategy">
+              <option value="auto" selected>おまかせ（試行回数に合わせる）</option>
               <option value="gp-ei">ガウス過程ベイズ最適化（EI）</option>
               <option value="gp-ucb">ガウス過程ベイズ最適化（UCB）</option>
               <option value="random">ランダム探索</option>
               <option value="hill">山登り法</option>
               <option value="grid">格子探索</option>
             </select>
-            <small>CPUの座標は非公開。CPUにもあなたの試行や関数は見えません。</small>
+            <small>CPUの座標は対戦中は非公開。CPUにもあなたの試行や関数は見えません。</small>
+            <small id="strategy-plan" aria-live="polite"></small>
           </label>
           <label class="field" for="budget"><span>試行回数 <span class="muted">／ 人</span></span>
             <input id="budget" name="budget" type="number" min="3" max="50" step="1" value="12" required inputmode="numeric">

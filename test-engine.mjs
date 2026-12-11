@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compileFormula,makeObjective,suggestMove} from './engine.mjs';
+import {compileFormula,makeObjective,suggestMove,automaticPlan,automaticStage} from './engine.mjs';
 
 test('formulas obey precedence and generated values are replayable',()=>{
   assert.equal(compileFormula('max(x,y) - -x^2 + min(3, sqrt(4)) ')(.5,.7),2.95);
@@ -71,4 +71,25 @@ test('budget-aware GP starts spread out and concentrates near an observed peak o
     }
     assert.ok(Math.hypot(observations[0].x-observations[1].x,observations[0].y-observations[1].y)>.25);
   }
+});
+
+test('automatic CPU follows distinct stage plans and produces fresh moves at every budget',()=>{
+  for(const [budget,starts,refine] of [[3,2,2],[8,2,2],[9,3,5],[12,3,6],[20,3,10],[21,5,15],[50,5,34]]){
+    const plan=automaticPlan(budget);
+    assert.equal(plan.starts,starts);
+    assert.equal(plan.refineFrom,refine);
+    assert.equal(automaticStage(budget,starts-1),'grid');
+    assert.equal(automaticStage(budget,starts),starts===refine?'gp-ei':'gp-ucb');
+    assert.equal(automaticStage(budget,budget-1),'gp-ei');
+    const observations=[];
+    for(let turn=0;turn<budget;turn++){
+      const opts={seed:'auto-fixture',budget,turn};
+      const p=suggestMove('auto',observations,opts);
+      assert.ok(!observations.some(q=>q.x===p.x&&q.y===p.y));
+      assert.deepEqual(p,suggestMove('auto',observations,opts));
+      observations.push({...p,value:1-(p.x-.3)**2-(p.y-.7)**2});
+    }
+  }
+  assert.equal(automaticStage(50,9),'grid');
+  assert.equal(automaticPlan(NaN),null);
 });

@@ -215,7 +215,30 @@ const cdf=x=>{
   const tail=density(x)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+1.330274429*t))));
   return x<0?tail:1-tail;
 };
+// Automatic mode chooses stages from the configured budget, not the
+// objective or the player's scores. Explicit CPU choices remain available.
+export function automaticPlan(budget) {
+  if (!Number.isInteger(budget) || budget<3 || budget>50) return null;
+  if (budget<=8) return {starts:Math.min(2,budget-1), refineFrom:Math.min(2,budget-1), probes:false,
+    label:'短期型：初手を絞って早めに有望点を詰める'};
+  if (budget<=20) return {starts:3, refineFrom:Math.ceil(budget*.5), probes:false,
+    label:'バランス型：前半は別の山を探し、後半は有望点を詰める'};
+  return {starts:5, refineFrom:Math.ceil(budget*.67), probes:true,
+    label:'広域型：前半は山を見比べ、最後の約3分の1で詰める'};
+}
+export function automaticStage(budget, turn) {
+  const plan=automaticPlan(budget) ?? automaticPlan(12);
+  if(turn<plan.starts) return 'grid';
+  if(turn>=plan.refineFrom) return 'gp-ei';
+  if(plan.probes && (turn-plan.starts+1)%5===0) return 'grid';
+  return 'gp-ucb';
+}
 export function suggestMove(strategy, observations=[], {seed='', turn=observations.length, budget}={}) {
+  const isAuto=strategy==='auto';
+  if(isAuto) {
+    budget=automaticPlan(budget) ? budget : 12;
+    strategy=automaticStage(budget,turn);
+  }
   const seen=new Set(observations.map(p=>`${round(p.x)},${round(p.y)}`));
   const data=observations.filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.x)&&Number.isFinite(p.y));
   const rand=rngFor(`${seed}:${strategy}:${turn}:cpu`);
@@ -234,7 +257,7 @@ export function suggestMove(strategy, observations=[], {seed='', turn=observatio
   if(strategy==='grid') return grid();
   // A finite trial budget favors broad, separated starts and local refinement late.
   const shortGP=Number.isInteger(budget)&&budget>=3&&(strategy==='gp-ei'||strategy==='gp-ucb');
-  if(shortGP && data.length<Math.min(3,budget-1)) return grid();
+  if(shortGP && data.length<(isAuto?automaticPlan(budget).starts:Math.min(3,budget-1))) return grid();
   if(strategy==='random'||(!shortGP&&data.length<3)||data.length===0) {
     for(let i=0;i<256;i++){const p=random();if(valid(p))return p;}
     return grid();

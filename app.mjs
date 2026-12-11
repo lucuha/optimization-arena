@@ -1,4 +1,4 @@
-import {makeObjective, suggestMove} from './engine.mjs';
+import {makeObjective, suggestMove, automaticPlan} from './engine.mjs';
 
 const $ = id => document.getElementById(id);
 const svg = $('map');
@@ -43,6 +43,15 @@ const search = new URLSearchParams(location.search);
 if (['easy','normal','hard'].includes(search.get('difficulty'))) $('difficulty').value = search.get('difficulty');
 if (search.get('seed')) $('seed').value = search.get('seed').slice(0,80);
 $('difficulty').addEventListener('change', () => { $('custom').open = $('difficulty').value === 'custom'; });
+
+function describeStrategy(){
+  const label=$('strategy').value==='auto' ? automaticPlan($('budget').valueAsNumber)?.label : '';
+  $('strategy-plan').textContent=label ?? '';
+  $('strategy-plan').hidden=!label;
+}
+$('strategy').addEventListener('change',describeStrategy);
+$('budget').addEventListener('input',describeStrategy);
+describeStrategy();
 
 function plots() {
   hideTooltip();

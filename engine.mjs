@@ -107,10 +107,21 @@ export function compileFormula(source) {
   };
 }
 
+// Independent, bounded triangular observation noise. The true terrain is
+// never perturbed. Each side has its own deterministic measurement stream.
+export const COMPLEX_NOISE_LIMIT = 12;
+const COMPLEX_NOISE_SD = COMPLEX_NOISE_LIMIT / Math.sqrt(6);
+
 export function makeObjective({difficulty='normal',seed='',formula='',version=2}={}) {
   const key = String(seed).trim() || String(globalThis.crypto?.randomUUID?.() ?? Date.now());
-  if (String(formula).trim()) return {seed:key, formula:String(formula).trim(), family:'custom', evaluate:compileFormula(formula)};
-  const rand=rngFor(key+':'+difficulty);
+  if (String(formula).trim()) {
+    const evaluate=compileFormula(formula);
+    return {seed:key, formula:String(formula).trim(), family:'custom', evaluate, observe:evaluate, noiseLimit:0};
+  }
+  const noisy=difficulty==='complex';
+  const terrainLevel=noisy?'hard':difficulty;
+  const terrainSeed=noisy?key+':complex-v1':key;
+  const rand=rngFor(terrainSeed+':'+terrainLevel);
   const c=()=> (0.15+rand()*0.7).toFixed(3);
   const f=(lo,hi)=>Number((lo+(hi-lo)*rand()).toFixed(3));
   const a=c(), b=c(), d=c(), e=c();
@@ -130,11 +141,16 @@ export function makeObjective({difficulty='normal',seed='',formula='',version=2}
     ['multiscale',`30+45*${gauss(a,b,f(70,120),f(70,120))}+32*${gauss(d,e,f(19,50),f(25,60))}+12*sin(${f(12,20)}*x)*cos(${f(16,25)}*y)`],
     ['folded',`55+19*sin(${f(10,18)}*x+${f(5,10)}*cos(11*y))*cos(${f(10,18)}*y)-18*abs(x-y-${a}+.5)+28*${gauss(d,e,75,98)}`],
   ];
-  const list=difficulty==='easy'?easy:difficulty==='hard'?hard:normal;
-  const [family, expression]=difficulty==='easy'||version===1
+  const list=terrainLevel==='easy'?easy:terrainLevel==='hard'?hard:normal;
+  const [family, expression]=terrainLevel==='easy'||(!noisy&&version===1)
     ?list[Math.floor(rand()*list.length)]
-    :expandedTerrain(difficulty,key,list);
-  return {seed:key, formula:expression, family, evaluate:compileFormula(expression)};
+    :expandedTerrain(terrainLevel,terrainSeed,list);
+  const evaluate=compileFormula(expression);
+  const observe=noisy?(x,y,{side,turn})=>{
+    const draw=rngFor(JSON.stringify([key,'complex-noise-v1',side,turn]));
+    return evaluate(x,y)+COMPLEX_NOISE_LIMIT*(draw()-draw());
+  }:evaluate;
+  return {seed:key, formula:expression, family, evaluate, observe, noiseLimit:noisy?COMPLEX_NOISE_LIMIT:0};
 }
 
 // Nine shapes and three different overlays produce 27 additional structures
@@ -178,15 +194,21 @@ const kernel = (p,q) => {
   const r=Math.hypot(p.x-q.x,p.y-q.y)*7;
   return (1+r+r*r/3)*Math.exp(-r);
 };
-function gp(observations) {
+function gp(observations, noisy, {absolute=false}={}) {
   const n=observations.length;
   const mean=observations.reduce((s,p)=>s+p.value,0)/n;
-  const scale=Math.sqrt(observations.reduce((s,p)=>s+sq(p.value-mean),0)/n)||1;
+  const observedScale=Math.sqrt(observations.reduce((s,p)=>s+sq(p.value-mean),0)/n);
+  // One or two similar observations should not create a map-wide claim
+  // of near-certainty. Blend in a weak score-scale prior in the display.
+  const typicalScale=16;
+  const displayScale=absolute?Math.hypot(observedScale,typicalScale/Math.sqrt(n)):observedScale;
+  const scale=noisy?Math.max(COMPLEX_NOISE_SD,displayScale):displayScale||1;
+  const noiseVariance=noisy?sq(COMPLEX_NOISE_SD/scale):1e-6;
   const ys=observations.map(p=>(p.value-mean)/scale), lower=[];
   for (let i=0;i<n;i++) {
     const row=[];
     for (let j=0;j<=i;j++) {
-      let t=kernel(observations[i],observations[j])+(i===j?1e-6:0);
+      let t=kernel(observations[i],observations[j])+(i===j?noiseVariance:0);
       for (let k=0;k<j;k++) t-=row[k]*(i===j ? row[k] : lower[j][k]);
       row.push(i===j?Math.sqrt(Math.max(t,1e-12)):t/lower[j][j]);
     }
@@ -201,13 +223,28 @@ function gp(observations) {
     }
     return z;
   };
-  const z=solve(ys), best=Math.max(...ys);
-  return p=>{
+  const z=solve(ys);
+  const posterior=p=>{
     const v=solve(observations.map(q=>kernel(p,q)));
     let m=0,s=1;
     for (let i=0;i<n;i++) { m+=z[i]*v[i]; s-=v[i]*v[i]; }
-    return [m,Math.sqrt(Math.max(0,s)),best];
+    return [m,Math.sqrt(Math.max(0,s))];
   };
+  // In noisy mode compare with the best fitted latent value, not the
+  // highest lucky measurement.
+  if(absolute) return p=>{
+    const [m,s]=posterior(p);
+    const sd=s*scale;
+    return {mean:m*scale+mean, sd, observationSD:noisy?Math.hypot(sd,COMPLEX_NOISE_SD):sd};
+  };
+  const best=Math.max(...(noisy?observations.map(p=>posterior(p)[0]):ys));
+  return p=>[...posterior(p),best];
+}
+// App predictions accept only the player-supplied observations. Values and
+// standard deviations are returned in original score units.
+export function estimateField(observations, {noisy=false}={}) {
+  const data=observations.filter(p=>[p.value,p.x,p.y].every(Number.isFinite));
+  return data.length ? gp(data,noisy,{absolute:true}) : null;
 }
 const density=x=>Math.exp(-0.5*x*x)/Math.sqrt(2*Math.PI);
 const cdf=x=>{
@@ -233,7 +270,7 @@ export function automaticStage(budget, turn) {
   if(plan.probes && (turn-plan.starts+1)%5===0) return 'grid';
   return 'gp-ucb';
 }
-export function suggestMove(strategy, observations=[], {seed='', turn=observations.length, budget}={}) {
+export function suggestMove(strategy, observations=[], {seed='', turn=observations.length, budget, noisy=false}={}) {
   const isAuto=strategy==='auto';
   if(isAuto) {
     budget=automaticPlan(budget) ? budget : 12;
@@ -262,22 +299,35 @@ export function suggestMove(strategy, observations=[], {seed='', turn=observatio
     for(let i=0;i<256;i++){const p=random();if(valid(p))return p;}
     return grid();
   }
-  const top=data.slice().sort((a,b)=>b.value-a.value)[0];
+  let top=data.slice().sort((a,b)=>b.value-a.value)[0];
+  if(noisy&&strategy==='hill') {
+    const sums=new Map();
+    for(const p of data){
+      const key=`${round(p.x)},${round(p.y)}`;
+      const row=sums.get(key)??{p,total:0,n:0};
+      row.total+=p.value;
+      row.n++;
+      sums.set(key,row);
+    }
+    top=[...sums.values()].sort((a,b)=>b.total/b.n-a.total/a.n)[0].p;
+  }
   if(strategy==='hill') {
     const radius=Math.max(.025,.3/Math.sqrt(1+turn/3));
     if(rand()<.14) { const p=random();if(valid(p))return p; }
     for(let i=0;i<100;i++){const p=fresh(top.x+(rand()-.5)*2*radius,top.y+(rand()-.5)*2*radius);if(valid(p))return p;}
     return grid();
   }
-  const predict=gp(data.length>70?[...data.slice(-69),top]:data);
+  const predict=gp(data.length>70?[...data.slice(-69),top]:data,noisy);
+  const repeats=noisy?[...new Map(data.map(p=>[`${round(p.x)},${round(p.y)}`,fresh(p.x,p.y)])).values()]:[];
+  if(noisy) top=repeats.reduce((a,b)=>predict(b)[0]>predict(a)[0]?b:a);
   const remaining = budget-turn;
   const squeeze = shortGP ? Math.max(0,1-remaining/Math.max(4,Math.ceil(budget*.60))) : 0;
   const globals = shortGP ? Math.round(240-144*squeeze) : 240;
   let best=null,max=-Infinity;
-  for(let i=0;i<320;i++){
+  for(let i=0;i<320+repeats.length;i++){
     const radius = shortGP ? [.28,.13,.055,.022][(i-globals)&3]*(1-.25*squeeze) : .11;
-    const p=i<globals?random():fresh(top.x+(rand()-.5)*2*radius,top.y+(rand()-.5)*2*radius);
-    if(!valid(p))continue;
+    const p=i>=320?repeats[i-320]:i<globals?random():fresh(top.x+(rand()-.5)*2*radius,top.y+(rand()-.5)*2*radius);
+    if(i<320&&!valid(p))continue;
     const [m,s,b]=predict(p), adjusted=s*(1-.76*squeeze), delta=m-b-.02*(1-squeeze);
     const score=shortGP&&remaining<=1 ? m+(strategy==='gp-ucb' ? .25*s : 0) :
       strategy==='gp-ucb' ? m+(2-.7*squeeze)*s :

@@ -1,4 +1,4 @@
-import {makeObjective, suggestMove, automaticPlan} from './engine.mjs';
+import {makeObjective, suggestMove, automaticPlan, COMPLEX_NOISE_LIMIT, estimateField} from './engine.mjs';
 
 const $ = id => document.getElementById(id);
 const svg = $('map');
@@ -40,9 +40,17 @@ $('opacity-floor').addEventListener('input',()=>{
   if(game) plots();
 });
 const search = new URLSearchParams(location.search);
-if (['easy','normal','hard'].includes(search.get('difficulty'))) $('difficulty').value = search.get('difficulty');
+if (['easy','normal','hard','complex'].includes(search.get('difficulty'))) $('difficulty').value = search.get('difficulty');
 if (search.get('seed')) $('seed').value = search.get('seed').slice(0,80);
-$('difficulty').addEventListener('change', () => { $('custom').open = $('difficulty').value === 'custom'; });
+function describeDifficulty() {
+  const mode=$('difficulty').value;
+  $('custom').open=mode==='custom';
+  $('difficulty-help').textContent=mode==='complex'
+    ? `同じ座標でも得点が変わります（真の値から最大 ±${COMPLEX_NOISE_LIMIT} 点）。再試行できます。`
+    : '難易度に応じて山の数や形が変わります。';
+}
+$('difficulty').addEventListener('change',describeDifficulty);
+describeDifficulty();
 
 function describeStrategy(){
   const label=$('strategy').value==='auto' ? automaticPlan($('budget').valueAsNumber)?.label : '';
@@ -52,10 +60,63 @@ function describeStrategy(){
 $('strategy').addEventListener('change',describeStrategy);
 $('budget').addEventListener('input',describeStrategy);
 describeStrategy();
+$('prediction-layer').addEventListener('change',()=>{if(game) plots();});
+
+function syncPrediction(xy) {
+  const active=game.player.length<game.budget;
+  const mode=$('prediction-layer').value;
+  const key=$('prediction-key'), selected=$('selected-prediction');
+  $('prediction-controls').hidden=!active;
+  key.hidden=selected.hidden=true;
+  const count=game.player.length;
+  if(!active||mode==='off'||!count) {
+    game.prediction?.layer?.remove();
+    $('prediction-help').textContent=mode==='off'
+      ? 'あなたの試行からガウス過程で推定します。'
+      : '1回目の試行後に予測を表示します。試行が少ないうちは参考値です。';
+    return;
+  }
+  if(game.prediction?.count!==count) {
+    game.prediction?.layer?.remove();
+    const predict=estimateField(game.player,{noisy:!!game.obj.noiseLimit});
+    const cells=32, values=[];
+    for(let i=0;i<cells;i++) for(let j=0;j<cells;j++)
+      values.push({i,j,...predict({x:(i+.5)/cells,y:1-(j+.5)/cells})});
+    game.prediction={count,predict,values,cells};
+  }
+  const cache=game.prediction;
+  if(cache.mode!==mode) {
+    cache.layer?.remove();
+    const layers=node('g',{class:'prediction-heat','aria-hidden':'true'});
+    const values=cache.values.map(p=>p[mode]), lo=Math.min(...values), hi=Math.max(...values);
+    const span=hi-lo;
+    for(const p of cache.values){
+      const t=span>1e-10?(p[mode]-lo)/span:.5;
+      const hue=mode==='mean'?227-187*t:200+112*t;
+      layers.append(node('rect',{x:p.i*size/cache.cells,y:p.j*size/cache.cells,
+        width:size/cache.cells,height:size/cache.cells,fill:`hsl(${hue} 72% ${26+38*t}%)`}));
+    }
+    Object.assign(cache,{layer:layers,mode,lo,hi});
+  }
+  if(!cache.layer.parentNode) svg.prepend(cache.layer);
+  $('prediction-help').textContent=count<3
+    ? 'まだ試行が少ないため参考値です。真の地形は対戦後に表示します。'
+    : 'あなたの試行から推定。真の地形は対戦後に表示します。';
+  key.classList.toggle('uncertainty',mode==='sd');
+  $('prediction-low').textContent=mode==='mean'?`低い ${fmt(cache.lo)}`:`小さい ${fmt(cache.lo)}`;
+  $('prediction-high').textContent=mode==='mean'?`高い ${fmt(cache.hi)} 点`:`大きい ${fmt(cache.hi)} 点`;
+  key.hidden=false;
+  if(xy) {
+    const {mean,sd,observationSD}=cache.predict(xy);
+    selected.textContent=`選択座標の予測：${fmt(mean)} ± ${fmt(observationSD)} 点（次の得点・1標準偏差）`
+      +(game.obj.noiseLimit?`。地形そのものの不確かさは ±${fmt(sd)} 点。`:'');
+    selected.hidden=false;
+  }
+}
 
 function plots() {
   hideTooltip();
-  for(const child of Array.from(svg.children)) if(child!==game.terrain?.layer) child.remove();
+  for(const child of Array.from(svg.children)) if(child!==game.terrain?.layer && child!==game.prediction?.layer) child.remove();
   const heatVisible=game.revealed;
   $('peak-legend').hidden=!heatVisible;
   if(game.player.length===game.budget) {
@@ -68,6 +129,8 @@ function plots() {
     if(heatVisible && !game.terrain.layer.parentNode) svg.prepend(game.terrain.layer);
     if(!heatVisible) game.terrain.layer.remove();
   }
+  const xy=read();
+  syncPrediction(xy);
   const max=heatVisible?game.terrain.peak:null;
   const shown=replayFrame===null?game.player:game.player.slice(0,replayFrame);
   const topPoint=best(shown);
@@ -91,7 +154,6 @@ function plots() {
     svg.append(marker);
   }
   for (const {p,latest} of marks) if (latest) svg.append(point(p,'last-point',24));
-  const xy = read();
   if (xy && game.player.length < game.budget) svg.append(point(xy,'selected-point',20));
   if (max) renderPeak(max);
   else if(game.terrain?.detail?.isConnected) $('result').replaceChildren(game.verdict);
@@ -123,7 +185,8 @@ function buildTerrain() {
   }
   const boundaries=Array.from({length:cells+1},(_,i)=>i/cells).flatMap(u=>
     [[u,0],[u,1],[0,u],[1,u]].map(([x,y])=>({x,y,value:game.obj.evaluate(x,y)})));
-  let peak=best([max,...boundaries,...game.player]);
+  const visited=[...game.player,...game.cpu].map(p=>({...p,value:game.obj.evaluate(p.x,p.y)}));
+  let peak=best([max,...boundaries,...visited]);
   for(let step=1/cells;step>=.0001;step*=.25) {
     const candidates=[];
     for(let dx=-3;dx<=3;dx++) for(let dy=-3;dy<=3;dy++) {
@@ -140,13 +203,19 @@ function renderPeak(max) {
   if(game.terrain.detail?.isConnected) return;
   const detail = document.createElement('div');
   const label = document.createElement('p');
-  label.textContent = `地形の推定最大：${fmt(max.value)} 点 · ${axes(max)}（格子探索と周辺の精査による近似）`;
+  label.textContent = `${game.obj.noiseLimit?'ノイズなしの地形':'地形'}の推定最大：${fmt(max.value)} 点 · ${axes(max)}（格子探索と周辺の精査による近似）`;
   const formula=document.createElement('code');
   formula.style.overflowWrap='anywhere';
   formula.textContent=game.obj.formula;
   const seed=document.createElement('p');
   seed.textContent=`シード: ${game.obj.seed}`;
-  detail.append(label,formula,seed);
+  detail.append(label);
+  if(game.obj.noiseLimit) {
+    const explanation=document.createElement('p');
+    explanation.textContent='地形は各座標の平均的な値です。対戦・リプレイの得点は、実際に出た観測値です。';
+    detail.append(explanation);
+  }
+  detail.append(formula,seed);
   if (game.difficulty !== 'custom') {
     const link=document.createElement('a');
     link.href='?'+new URLSearchParams({difficulty:game.difficulty,seed:game.obj.seed,v:String(game.version)});
@@ -169,7 +238,7 @@ $('setup').addEventListener('submit', e => {
     if (!Number.isInteger(budget) || budget < 3 || budget > 50) throw Error('試行回数は3〜50の整数で指定してください。');
     if (difficulty === 'custom' && !formula) throw Error('自由設定では数式を入力してください。');
     const version = chosenSeed && chosenSeed===search.get('seed') &&
-      difficulty===search.get('difficulty') && search.get('v')!=='2' ? 1 : 2;
+      difficulty!=='complex' && difficulty===search.get('difficulty') && search.get('v')!=='2' ? 1 : 2;
     const obj = makeObjective({difficulty:difficulty==='custom'?'normal':difficulty,seed,formula,version});
     game={obj,seed,version,budget,difficulty,strategy:$('strategy').value,player:[],cpu:[],revealed:false};
   } catch(err) {
@@ -185,6 +254,9 @@ $('setup').addEventListener('submit', e => {
   $('player-best').textContent=$('cpu-best').textContent='—';
   $('player-best-xy').textContent='座標 —';
   $('round').textContent=`0 / ${budget}`;
+  $('complex-play').hidden=!game.obj.noiseLimit;
+  $('complex-play').textContent=game.obj.noiseLimit
+    ? `Complex：毎回 ±${game.obj.noiseLimit} 点以内で変動。同じ座標を再試行できます。最高の観測スコアで勝負します。` : '';
   $('status').textContent='座標を選んで最初の試行を始めてください。';
   place(.5,.5);
   $('x').focus({preventScroll:true});
@@ -194,11 +266,18 @@ function showTooltip(mark, box) {
   const frame=svg.parentElement.getBoundingClientRect();
   const {p}=mark;
   const matches=plotMarks.filter(m=>k(m.p)===k(p));
-  tooltip.replaceChildren(...matches.map(({p,who,turn})=>{
+  matches.sort((a,b)=>b.turn-a.turn);
+  const rows=matches.slice(0,6).map(({p,who,turn})=>{
     const row=document.createElement('div');
     row.textContent=`${who} · 第${turn}回：${fmt(p.value)} 点`;
     return row;
-  }));
+  });
+  if(matches.length>rows.length) {
+    const row=document.createElement('div');
+    row.textContent=`ほか ${matches.length-rows.length} 件（試行履歴へ）`;
+    rows.push(row);
+  }
+  tooltip.replaceChildren(...rows);
   tooltip.hidden=false;
   const width=tooltip.offsetWidth,height=tooltip.offsetHeight;
   const x=box.left-frame.left+p.x*box.width;
@@ -231,6 +310,11 @@ svg.addEventListener('keydown',e=>{if(e.key==='Escape') hideTooltip();});
 svg.addEventListener('pointerup', e => {
   if (!game) return;
   const box=svg.getBoundingClientRect(), mark=nearPoint(e,box);
+  if (mark && game.obj.noiseLimit && game.player.length<game.budget) {
+    place(mark.p.x,mark.p.y);
+    showTooltip(mark,box);
+    return;
+  }
   if (e.pointerType==='touch' && mark) {showTooltip(mark,box);return;}
   if(game.player.length>=game.budget){if(!mark) hideTooltip();return;}
   place((e.clientX-box.left)/box.width,1-(e.clientY-box.top)/box.height);
@@ -241,12 +325,15 @@ $('guess').addEventListener('submit', e => {
   if (!game || game.player.length>=game.budget) return;
   const xy=read();
   if (!xy) return;
-  if (game.player.some(p=>k(p)===k(xy))) {
+  const noisy=game.obj.noiseLimit>0;
+  if (!noisy && game.player.some(p=>k(p)===k(xy))) {
     $('status').textContent='その座標は試行済みです。別の座標を選んでください。'; return;
   }
   try {
-    const cpu = suggestMove(game.strategy,game.cpu,{seed:game.seed+'/cpu',turn:game.cpu.length,budget:game.budget});
-    const p={...xy,value:game.obj.evaluate(xy.x,xy.y)}, c={...cpu,value:game.obj.evaluate(cpu.x,cpu.y)};
+    const turn=game.player.length;
+    const cpu=suggestMove(game.strategy,game.cpu,{seed:game.seed+'/cpu',turn,budget:game.budget,noisy});
+    const p={...xy,value:game.obj.observe(xy.x,xy.y,{side:'player',turn})};
+    const c={...cpu,value:game.obj.observe(cpu.x,cpu.y,{side:'cpu',turn})};
     if (![p.value,c.value].every(Number.isFinite)) throw Error('この座標で有限のスコアが得られませんでした。');
     game.player.push(p);game.cpu.push(c);
     const n=game.player.length;
@@ -287,6 +374,15 @@ function showTrial(n,p,c,replaying=false) {
   theirs.textContent=`CPU ${fmt(c.value)}`;
   $('latest-trial').hidden=false;
   $('latest-trial').replaceChildren(heading,yours,theirs);
+  if(game.obj.noiseLimit){
+    const repeats=game.player.slice(0,n).filter(q=>k(q)===k(p));
+    if(repeats.length>1){
+      const row=document.createElement('span');
+      const mean=repeats.reduce((sum,q)=>sum+q.value,0)/repeats.length;
+      row.textContent=`この座標の平均 ${fmt(mean)} 点（${repeats.length}試行）`;
+      $('latest-trial').append(row);
+    }
+  }
 }
 function stopReplay() {
   if(replayTimer!==null) clearInterval(replayTimer);

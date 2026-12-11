@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compileFormula,makeObjective,suggestMove,automaticPlan,automaticStage} from './engine.mjs';
+import {compileFormula,makeObjective,suggestMove,automaticPlan,automaticStage,estimateField} from './engine.mjs';
 
 test('formulas obey precedence and generated values are replayable',()=>{
   assert.equal(compileFormula('max(x,y) - -x^2 + min(3, sqrt(4)) ')(.5,.7),2.95);
@@ -92,4 +92,59 @@ test('automatic CPU follows distinct stage plans and produces fresh moves at eve
   }
   assert.equal(automaticStage(50,9),'grid');
   assert.equal(automaticPlan(NaN),null);
+});
+
+test('Complex repeats vary independently, replay by seed and keep the true terrain fixed',()=>{
+  const opts={difficulty:'complex',seed:'noisy-fixture'};
+  const a=makeObjective(opts), b=makeObjective(opts), truth=a.evaluate(.5,.5);
+  assert.equal(a.noiseLimit,12);
+  assert.equal(a.formula,b.formula);
+  assert.equal(a.evaluate(.5,.5),compileFormula(a.formula)(.5,.5));
+  const observed=new Set();
+  for(let turn=0;turn<40;turn++){
+    const options={side:'player',turn};
+    const score=a.observe(.5,.5,options);
+    observed.add(score);
+    assert.equal(score,b.observe(.5,.5,options));
+    assert.notEqual(score,a.observe(.5,.5,{...options,side:'cpu'}));
+    assert.ok(Math.abs(score-truth)<=a.noiseLimit);
+    assert.equal(a.evaluate(.5,.5),truth);
+  }
+  assert.equal(observed.size,40);
+  for(const difficulty of ['easy','normal','hard']){
+    const o=makeObjective({difficulty,seed:opts.seed});
+    assert.equal(o.noiseLimit,0);
+    assert.equal(o.observe(.5,.5,{side:'cpu',turn:12}),o.evaluate(.5,.5));
+  }
+});
+
+test('Complex GP handles repeated observations and can sample an observed point again',()=>{
+  const o=makeObjective({difficulty:'complex',seed:'repeat-fixture'});
+  for(const strategy of ['auto','gp-ei','gp-ucb','hill','grid','random']){
+    const observations=[];
+    for(let turn=0;turn<12;turn++){
+      const options={noisy:true,seed:'repeat-fixture',turn,budget:12};
+      const p=suggestMove(strategy,observations,options);
+      assert.deepEqual(p,suggestMove(strategy,observations,options));
+      assert.ok(p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1);
+      observations.push({...p,value:o.observe(p.x,p.y,{side:'cpu',turn})});
+    }
+  }
+  const samePoint=[...Array.from({length:7}, (_,i)=>({x:.5,y:.5,value:60+(i%3)-1})),
+    {x:.1,y:.1,value:12},{x:.9,y:.1,value:12},{x:.9,y:.9,value:12},{x:.1,y:.9,value:12}];
+  const options={noisy:true,seed:'repeat-fixture',turn:11,budget:12};
+  assert.deepEqual(suggestMove('gp-ei',samePoint,options),{x:.5,y:.5});
+  assert.notDeepEqual(suggestMove('gp-ei',samePoint,{...options,noisy:false}),{x:.5,y:.5});
+});
+
+test('prediction reports original score units and distinguishes terrain from observation noise',()=>{
+  assert.equal(estimateField([]),null);
+  const data=[{x:.2,y:.2,value:40},{x:.75,y:.67,value:72},{x:.1,y:.8,value:23}];
+  const exact=estimateField(data);
+  assert.ok(Math.abs(exact(data[1]).mean-72)<.001);
+  assert.ok(exact(data[1]).sd<exact({x:.7,y:.1}).sd);
+  const noise=estimateField([...data,{x:.75,y:.67,value:62}],{noisy:true})(data[1]);
+  assert.ok(noise.mean>62&&noise.mean<72);
+  assert.ok(noise.sd>0&&noise.observationSD>noise.sd);
+  assert.ok(Math.abs(noise.observationSD**2-noise.sd**2-24)<1e-10);
 });

@@ -36,9 +36,10 @@
               <option value="easy">かんたん</option>
               <option value="normal" selected>ふつう</option>
               <option value="hard">むずかしい</option>
+              <option value="complex">Complex（観測ノイズあり）</option>
               <option value="custom">自由設定</option>
             </select>
-            <small>難易度に応じて山の数や形が変わります。</small>
+            <small id="difficulty-help">難易度に応じて山の数や形が変わります。</small>
           </label>
           <label class="field" for="strategy"><span>CPUの探索方法</span>
             <select id="strategy" name="strategy">
@@ -94,6 +95,16 @@
             <span class="pill">DOMAIN 0 — 1</span>
           </div>
           <p class="map-help" id="map-help">空いている場所をクリックして座標を選択。点にカーソルを合わせるか、タップすると得点が出ます。</p>
+          <div id="prediction-controls" class="prediction-controls">
+            <label for="prediction-layer">予測オーバーレイ</label>
+            <select id="prediction-layer" aria-describedby="prediction-help">
+              <option value="off">表示しない</option>
+              <option value="mean">予測平均</option>
+              <option value="sd">予測の不確かさ</option>
+            </select>
+            <small id="prediction-help">あなたの試行からガウス過程で推定します。</small>
+            <div id="prediction-key" class="prediction-key" hidden><span id="prediction-low"></span><i></i><span id="prediction-high"></span></div>
+          </div>
           <div class="map-frame">
             <div class="axis axis-y" aria-hidden="true"><b>Y</b><span>1</span><span>0.5</span><span>0</span></div>
             <svg id="map" viewBox="0 0 1000 1000" role="group" aria-labelledby="map-title" aria-describedby="map-help" preserveAspectRatio="xMidYMid meet"></svg>
@@ -116,6 +127,7 @@
         <aside class="panel controls" aria-labelledby="controls-title">
           <p class="eyebrow">YOUR MOVE</p>
           <h3 id="controls-title">次に試す座標</h3>
+          <p id="complex-play" class="map-help" hidden></p>
           <form id="guess">
             <div class="xy">
               <label class="field" for="x"><span>X</span>
@@ -127,6 +139,7 @@
             </div>
             <button id="submit" class="button primary" type="submit">この座標を試す</button>
           </form>
+          <p id="selected-prediction" class="map-help" hidden></p>
           <div id="latest-trial" class="latest-trial" aria-live="polite" aria-atomic="true" hidden></div>
           <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
           <div id="result" class="result" hidden aria-live="polite"></div>

@@ -177,3 +177,11 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2
 .legend .replay-cpu-key { background:var(--cpu); }
 .cpu-point { fill:var(--cpu); stroke:#291708; stroke-width:2.5px; vector-effect:non-scaling-stroke; }
 .cpu-point.best-point { stroke:#fff; }
+
+.prediction-controls { display:flex; flex-wrap:wrap; gap:.35rem .7rem; align-items:center; margin:.65rem 0; font-size:.81rem; }
+.prediction-controls select { width:auto; max-width:100%; padding:.35rem .55rem; }
+.prediction-controls small { flex-basis:100%; color:var(--muted); }
+.prediction-key { width:100%; display:flex; align-items:center; gap:.55rem; color:var(--muted); }
+.prediction-key i { flex:1; height:.43rem; border-radius:999px; background:linear-gradient(90deg,hsl(227 72% 26%),hsl(40 72% 64%)); }
+.prediction-key.uncertainty i { background:linear-gradient(90deg,hsl(200 72% 26%),hsl(312 72% 64%)); }
+.prediction-heat { opacity:.74; pointer-events:none; }

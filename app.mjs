@@ -12,6 +12,7 @@ const hideTooltip = () => { tooltip.hidden=true; };
 const fmt = n => n == null ? '—' : score.format(n);
 const best = list => list.reduce((a,b) => !a || b.value > a.value ? b : a, null);
 const k = ({x,y}) => `${x},${y}`;
+const axes = ({x,y}) => `X ${x.toFixed(3)} / Y ${y.toFixed(3)}`;
 const coord = ({x,y}) => `${x.toFixed(3)}, ${y.toFixed(3)}`;
 const node = (tag, attrs) => {
   const el = document.createElementNS(ns,tag);
@@ -45,7 +46,8 @@ $('difficulty').addEventListener('change', () => { $('custom').open = $('difficu
 function plots() {
   hideTooltip();
   svg.replaceChildren();
-  if (game.revealed) drawHeat();
+  $('peak-legend').hidden=!game.revealed;
+  const max = game.revealed ? drawHeat() : null;
   const marks = [[game.player,'player-point'],[game.cpu,'cpu-point']].flatMap(([list,cls]) =>
     list.map((p,i)=>({p,cls,turn:i+1,who:cls==='player-point'?'あなた':'CPU',top:p===best(list),latest:i===list.length-1})));
   plotMarks=marks;
@@ -64,6 +66,7 @@ function plots() {
   for (const {p,latest} of marks) if (latest) svg.append(point(p,'last-point',24));
   const xy = read();
   if (xy && game.player.length < game.budget) svg.append(point(xy,'selected-point',20));
+  if (max) renderPeak(max);
 }
 
 function read() {
@@ -90,10 +93,26 @@ function drawHeat() {
     group.append(node('rect',{x:q.i*size/cells,y:q.j*size/cells,width:size/cells,height:size/cells,
       fill:`hsl(${230-185*t} 70% ${24+38*t}%)`}));
   }
-  svg.append(group,point(max,'peak-point',18));
+  svg.append(group);
+  const boundaries=Array.from({length:cells+1},(_,i)=>i/cells).flatMap(u=>
+    [[u,0],[u,1],[0,u],[1,u]].map(([x,y])=>({x,y,value:game.obj.evaluate(x,y)})));
+  let peak=best([max,...boundaries,...game.player,...game.cpu]);
+  for(let step=1/cells;step>=.0001;step*=.25) {
+    const candidates=[];
+    for(let dx=-3;dx<=3;dx++) for(let dy=-3;dy<=3;dy++) {
+      const x=Math.max(0,Math.min(1,peak.x+dx*step));
+      const y=Math.max(0,Math.min(1,peak.y+dy*step));
+      candidates.push({x,y,value:game.obj.evaluate(x,y)});
+    }
+    peak=best([peak,...candidates]);
+  }
+  return peak;
+}
+function renderPeak(max) {
+  svg.append(point(max,'peak-point',18));
   const detail = document.createElement('div');
   const label = document.createElement('p');
-  label.textContent = `地形の目安（40×40の格子）: 最大 ${fmt(max.value)}  @  ${coord(max)}。厳密な最大値ではありません。`;
+  label.textContent = `地形の推定最大：${fmt(max.value)} 点 · ${axes(max)}（格子探索と周辺の精査による近似）`;
   const formula=document.createElement('code');
   formula.style.overflowWrap='anywhere';
   formula.textContent=game.obj.formula;
@@ -131,7 +150,7 @@ $('setup').addEventListener('submit', e => {
   $('latest-trial').hidden=true; $('latest-trial').replaceChildren();
   $('result').hidden=true; $('result').replaceChildren(); $('reveal').hidden=true;
   $('submit').disabled=$('x').disabled=$('y').disabled=false;
-  $('player-best').textContent=$('cpu-best').textContent='—';
+  for(const who of ['player','cpu']) { $(who+'-best').textContent='—'; $(who+'-best-xy').textContent='座標 —'; }
   $('round').textContent=`0 / ${budget}`;
   $('status').textContent='座標を選んで最初の試行を始めてください。';
   place(.5,.5);
@@ -199,7 +218,10 @@ $('guess').addEventListener('submit', e => {
     game.player.push(p);game.cpu.push(c);
     const n=game.player.length;
     $('round').textContent=`${n} / ${game.budget}`;
-    const a=best(game.player).value,b=best(game.cpu).value;
+    const pBest=best(game.player), cBest=best(game.cpu);
+    const a=pBest.value,b=cBest.value;
+    $('player-best-xy').textContent=axes(pBest);
+    $('cpu-best-xy').textContent=axes(cBest);
     $('player-best').textContent=fmt(a);$('cpu-best').textContent=fmt(b);
     const row=document.createElement('tr');
     for (const value of [n,coord(p),fmt(p.value),coord(c),fmt(c.value)]) {

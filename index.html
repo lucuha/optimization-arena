@@ -82,8 +82,8 @@
       </div>
       <div class="stats" aria-label="対戦の状況">
         <div class="stat"><span>試行回数</span><strong id="round">0 / 12</strong></div>
-        <div class="stat player"><span>あなたの最高点</span><strong id="player-best">—</strong></div>
-        <div class="stat cpu"><span>CPUの最高点</span><strong id="cpu-best">—</strong></div>
+        <div class="stat player"><span>あなたの最高点</span><strong id="player-best">—</strong><small id="player-best-xy" class="best-xy">座標 —</small></div>
+        <div class="stat cpu"><span>CPUの最高点</span><strong id="cpu-best">—</strong><small id="cpu-best-xy" class="best-xy">座標 —</small></div>
       </div>
       <div class="arena">
         <section class="panel board" aria-labelledby="map-title">
@@ -103,6 +103,7 @@
             <li><i class="opponent" aria-hidden="true"></i>CPU</li>
             <li><i class="cursor" aria-hidden="true"></i>選択中</li>
             <li><i class="last-key" aria-hidden="true"></i>直前の点</li>
+            <li id="peak-legend" hidden><i class="peak-key" aria-hidden="true"></i>地形の推定最大点</li>
           </ul>
           <div class="score-key">
             <span>得点が低い <i aria-hidden="true"></i> 高い</span>

@@ -166,7 +166,10 @@ footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .2
 
 .replay-controls { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .8rem; margin:.6rem 0; }
 .replay-controls input { width:min(100%,14rem); accent-color:var(--mint); }
-.replay-controls output,#replay-scores { font-variant-numeric:tabular-nums; }
+#replay-truth[aria-pressed="true"] { color:#0b1723; background:var(--mint); }
+#replay-truth[aria-pressed="true"]::before { content:'✓ '; }
+#replay-best { font-weight:700; }
+.replay-controls output,#replay-scores,#replay-best { font-variant-numeric:tabular-nums; }
 #replay-chart { width:100%; max-height:230px; display:block; background:#0b1723; border-radius:8px; }
 .replay-grid { stroke:#416476; stroke-width:1px; }
 .replay-label { font-size:13px; fill:var(--muted); }

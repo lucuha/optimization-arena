@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0c131b">
   <meta name="description" content="見えない目的関数の最高点を、同じ試行回数でCPUと競うブラウザーゲーム。">
   <title>極値アリーナ | 目的関数最大化ゲーム</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=replay2">
 </head>
 <body>
   <main class="shell">
@@ -156,7 +156,9 @@
           <label for="replay-frame">試行 <output id="replay-progress" for="replay-frame"></output></label>
           <input id="replay-frame" type="range" min="1" max="3" step="1" value="3">
         </div>
+        <button id="replay-truth" class="button subtle" type="button" aria-pressed="false" aria-controls="replay-scores replay-best replay-chart" hidden>グラフを真値で表示</button>
         <p id="replay-scores"></p>
+        <p id="replay-best" hidden></p>
         <svg id="replay-chart" viewBox="0 0 520 160" role="img" aria-label="あなたとCPUの累積最高点の推移"></svg>
         <p class="note"><span class="replay-you">● あなた</span>　<span class="replay-cpu">● CPU</span>　<span id="replay-basis">線はそれまでの最高点。</span> 対戦中は非公開のCPU座標も、リプレイで確認できます。</p>
       </section>
@@ -177,6 +179,6 @@
     <footer><span>極値アリーナ</span><span>探索ゲーム · 2変数 / 最大化</span></footer>
     <noscript><p class="panel">遊ぶにはブラウザーの JavaScript を有効にしてください。</p></noscript>
   </main>
-  <script type="module" src="./app.mjs?v=truth1"></script>
+  <script type="module" src="./app.mjs?v=replay2"></script>
 </body>
 </html>

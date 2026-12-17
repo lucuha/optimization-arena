@@ -156,7 +156,7 @@ function plots() {
   for (const {p,latest} of marks) if (latest) svg.append(point(p,'last-point',24));
   if (xy && game.player.length < game.budget) svg.append(point(xy,'selected-point',20));
   if (max) renderPeak(max);
-  else if(game.terrain?.detail?.isConnected) $('result').replaceChildren(game.verdict);
+  else game.terrain?.detail?.remove();
 }
 
 function read() {
@@ -212,7 +212,7 @@ function renderPeak(max) {
   detail.append(label);
   if(game.obj.noiseLimit) {
     const explanation=document.createElement('p');
-    explanation.textContent='地形は各座標の平均的な値です。対戦・リプレイの得点は、実際に出た観測値です。';
+    explanation.textContent='地形はノイズなしの真値です。マップの点と試行ログは観測値です。';
     detail.append(explanation);
   }
   detail.append(formula,seed);
@@ -223,7 +223,7 @@ function renderPeak(max) {
     detail.append(link);
   }
   game.terrain.detail=detail;
-  $('result').replaceChildren(game.verdict,detail);
+  $('result').append(detail);
 }
 
 $('setup').addEventListener('submit', e => {
@@ -257,7 +257,8 @@ $('setup').addEventListener('submit', e => {
   $('complex-play').hidden=!game.obj.noiseLimit;
   $('player-best-label').textContent=game.obj.noiseLimit?'あなたの最高観測点':'あなたの最高点';
   $('cpu-best-label').textContent=game.obj.noiseLimit?'CPUの最高観測点':'CPUの最高点';
-  $('replay-basis').textContent=game.obj.noiseLimit?'線とプロットはブレ込みの観測点。勝敗に使った最高真値は結果欄に表示します。':'線はそれまでの最高点。';
+  $('replay-truth').hidden=!game.obj.noiseLimit;
+  $('replay-truth').setAttribute('aria-pressed','false');
   $('complex-play').textContent=game.obj.noiseLimit
     ? `Complex：毎回 ±${game.obj.noiseLimit} 点以内で変動。同じ座標を再試行できます。対戦中は観測点、勝敗は試した座標の真値で決まります。` : '';
   $('status').textContent='座標を選んで最初の試行を始めてください。';
@@ -401,10 +402,10 @@ function stopReplay() {
   replayTimer=null;
   $('replay-play').textContent='再生';
 }
-function drawReplayChart(n){
+function drawReplayChart(n,player,cpu){
   const chart=$('replay-chart'), layout={left:73,right:502,top:18,bottom:128};
   chart.replaceChildren();
-  const values=[...game.player,...game.cpu].map(p=>p.value);
+  const values=[...player,...cpu].map(p=>p.value);
   const lo=Math.min(...values),hi=Math.max(...values);
   const x=i=>layout.left+(layout.right-layout.left)*i/(game.budget-1);
   const y=v=>layout.bottom-(layout.bottom-layout.top)*(hi===lo?.5:(v-lo)/(hi-lo));
@@ -420,7 +421,7 @@ function drawReplayChart(n){
   }
   label('第1回',layout.left,150);
   label(`第${game.budget}回`,layout.right,150,'end');
-  for(const [list,cls] of [[game.player,'replay-you'],[game.cpu,'replay-cpu']]){
+  for(const [list,cls] of [[player,'replay-you'],[cpu,'replay-cpu']]){
     let top=-Infinity;
     const coords=list.slice(0,n).map((p,i)=>{top=Math.max(top,p.value);return [x(i),y(top)];});
     chart.append(node('polyline',{points:coords.map(p=>p.join(',')).join(' '),class:cls}));
@@ -441,8 +442,21 @@ function showReplay(n) {
   $('cpu-best').textContent=fmt(cBest.value);
   $('player-best-xy').textContent=axes(pBest);
   showTrial(n,a,b,!final);
-  $('replay-scores').textContent=`第${n}回の得点　あなた ${fmt(a.value)} ／ CPU ${fmt(b.value)}（${axes(b)}）`;
-  drawReplayChart(n);
+  // Only the replay chart and its readouts switch basis. Keep observations intact.
+  const noisy=!!game.obj.noiseLimit;
+  const truth=noisy && $('replay-truth').getAttribute('aria-pressed')==='true';
+  const basis=truth?'真値':noisy?'観測値':'得点';
+  const series=list=>truth?list.map(p=>({...p,value:game.obj.evaluate(p.x,p.y)})):list;
+  const player=series(game.player),cpu=series(game.cpu);
+  const runningBest=list=>best(list.slice(0,n)).value;
+  $('replay-scores').textContent=`第${n}回の${basis}　あなた ${fmt(player[n-1].value)} ／ CPU ${fmt(cpu[n-1].value)}（${axes(b)}）`;
+  $('replay-best').hidden=!noisy;
+  $('replay-best').textContent=`ここまでの最高${basis}　あなた ${fmt(runningBest(player))} ／ CPU ${fmt(runningBest(cpu))}`;
+  $('replay-basis').textContent=noisy
+    ? `線は最高${basis}の推移。勝敗は真値、マップの点・上部のスコア・試行ログは観測値です。`
+    : '線はそれまでの最高点。';
+  $('replay-chart').setAttribute('aria-label',`あなたとCPUの累積最高${basis}の推移`);
+  drawReplayChart(n,player,cpu);
   plots();
   if(final) stopReplay();
 }
@@ -462,6 +476,11 @@ function openReplay(){
 }
 $('replay-play').addEventListener('click',()=>{if(replayTimer!==null) stopReplay(); else if(game) playReplay();});
 $('replay-frame').addEventListener('input',()=>{stopReplay();showReplay(Number($('replay-frame').value));});
+$('replay-truth').addEventListener('click',e=>{
+  const button=e.currentTarget;
+  button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+  showReplay(Number($('replay-frame').value));
+});
 $('replay-end').addEventListener('click',()=>{if(game) showReplay(game.budget);});
 $('reveal').addEventListener('click',()=>{
   if(game && game.player.length===game.budget){

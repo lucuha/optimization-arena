@@ -190,8 +190,9 @@ function expandedTerrain(level, seed, originals) {
   return [shape+'-'+name,base+overlay+extra];
 }
 
-const kernel = (p,q) => {
-  const r=Math.hypot(p.x-q.x,p.y-q.y)*7;
+// Matérn 5/2 uses sqrt(5) / lengthScale.
+const kernel = (p,q,rate) => {
+  const r=Math.hypot(p.x-q.x,p.y-q.y)*rate;
   return (1+r+r*r/3)*Math.exp(-r);
 };
 function gp(observations, noisy, {absolute=false}={}) {
@@ -204,28 +205,43 @@ function gp(observations, noisy, {absolute=false}={}) {
   const displayScale=absolute?Math.hypot(observedScale,typicalScale/Math.sqrt(n)):observedScale;
   const scale=noisy?Math.max(COMPLEX_NOISE_SD,displayScale):displayScale||1;
   const noiseVariance=noisy?sq(COMPLEX_NOISE_SD/scale):1e-6;
-  const ys=observations.map(p=>(p.value-mean)/scale), lower=[];
-  for (let i=0;i<n;i++) {
-    const row=[];
-    for (let j=0;j<=i;j++) {
-      let t=kernel(observations[i],observations[j])+(i===j?noiseVariance:0);
-      for (let k=0;k<j;k++) t-=row[k]*(i===j ? row[k] : lower[j][k]);
-      row.push(i===j?Math.sqrt(Math.max(t,1e-12)):t/lower[j][j]);
-    }
-    lower.push(row);
-  }
-  const solve=b=>{
-    const z=[];
+  const ys=observations.map(p=>(p.value-mean)/scale);
+  function fit(rate) {
+    const lower=[];
     for (let i=0;i<n;i++) {
-      let t=b[i];
-      for (let j=0;j<i;j++) t-=lower[i][j]*z[j];
-      z.push(t/lower[i][i]);
+      const row=[];
+      for (let j=0;j<=i;j++) {
+        let t=kernel(observations[i],observations[j],rate)+(i===j?noiseVariance:0);
+        for (let k=0;k<j;k++) t-=row[k]*(i===j ? row[k] : lower[j][k]);
+        row.push(i===j?Math.sqrt(Math.max(t,1e-12)):t/lower[j][j]);
+      }
+      lower.push(row);
     }
-    return z;
-  };
-  const z=solve(ys);
+    const solve=b=>{
+      const z=[];
+      for (let i=0;i<n;i++) {
+        let t=b[i];
+        for (let j=0;j<i;j++) t-=lower[i][j]*z[j];
+        z.push(t/lower[i][i]);
+      }
+      return z;
+    };
+    const z=solve(ys);
+    // Negative log marginal likelihood, with a weak log-scale prior.
+    const loss=z.reduce((sum,v,i)=>sum+.5*v*v+Math.log(lower[i][i]),sq(Math.log(rate/7)));
+    return {rate,solve,z,loss};
+  }
+  let model=fit(7);
+  // Keep the map and sparse or constant histories on the original prior.
+  if(!absolute && n>=4 && observedScale>0) {
+    for(const rate of [3,4.5,10,14,20,30,45]){
+      const candidate=fit(rate);
+      if(candidate.loss<model.loss) model=candidate;
+    }
+  }
+  const {rate,solve,z}=model;
   const posterior=p=>{
-    const v=solve(observations.map(q=>kernel(p,q)));
+    const v=solve(observations.map(q=>kernel(p,q,rate)));
     let m=0,s=1;
     for (let i=0;i<n;i++) { m+=z[i]*v[i]; s-=v[i]*v[i]; }
     return [m,Math.sqrt(Math.max(0,s))];
@@ -322,17 +338,29 @@ export function suggestMove(strategy, observations=[], {seed='', turn=observatio
   if(noisy) top=repeats.reduce((a,b)=>predict(b)[0]>predict(a)[0]?b:a);
   const remaining = budget-turn;
   const squeeze = shortGP ? Math.max(0,1-remaining/Math.max(4,Math.ceil(budget*.60))) : 0;
-  const globals = shortGP ? Math.round(240-144*squeeze) : 240;
+  const count=960;
+  const globals=Math.round(count*(.75-.45*squeeze));
   let best=null,max=-Infinity;
-  for(let i=0;i<320+repeats.length;i++){
-    const radius = shortGP ? [.28,.13,.055,.022][(i-globals)&3]*(1-.25*squeeze) : .11;
-    const p=i>=320?repeats[i-320]:i<globals?random():fresh(top.x+(rand()-.5)*2*radius,top.y+(rand()-.5)*2*radius);
-    if(i<320&&!valid(p))continue;
+  function consider(p,repeat=false){
+    if(!repeat&&!valid(p))return;
     const [m,s,b]=predict(p), adjusted=s*(1-.76*squeeze), delta=m-b-.02*(1-squeeze);
     const score=shortGP&&remaining<=1 ? m+(strategy==='gp-ucb' ? .25*s : 0) :
       strategy==='gp-ucb' ? m+(2-.7*squeeze)*s :
       (adjusted>1e-8?delta*cdf(delta/adjusted)+adjusted*density(delta/adjusted):Math.max(0,delta));
     if(score>max){max=score;best=p;}
+  }
+  for(let i=0;i<count;i++){
+    const radius=shortGP ? [.28,.13,.055,.022][(i-globals)&3]*(1-.25*squeeze) : .11;
+    consider(i<globals?random():fresh(top.x+(rand()-.5)*2*radius,top.y+(rand()-.5)*2*radius));
+  }
+  for(const p of repeats) consider(p,true);
+  // Refine the acquisition maximum down to the arena's coordinate precision.
+  for(const step of [.032,.016,.008,.004,.002,.001]){
+    if(!best) break;
+    const center=best;
+    for(const dx of [-step,0,step]) for(const dy of [-step,0,step]){
+      if(dx||dy) consider(fresh(center.x+dx,center.y+dy));
+    }
   }
   return best??grid();
 }

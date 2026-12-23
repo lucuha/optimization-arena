@@ -1,4 +1,4 @@
-import {makeObjective, suggestMove, automaticPlan, COMPLEX_NOISE_LIMIT, estimateField, bestTrial} from './engine.mjs?v=truth1';
+import {makeObjective, suggestMove, automaticPlan, COMPLEX_NOISE_LIMIT, estimateField, bestTrial} from './engine.mjs?v=adaptive1';
 
 const $ = id => document.getElementById(id);
 const svg = $('map');

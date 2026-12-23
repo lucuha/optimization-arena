@@ -161,3 +161,13 @@ test('settlement ignores lucky observations and repeated draws',()=>{
   assert.equal(p[1].value,6);
   assert.equal(bestTrial([]),null);
 });
+
+test('last EI move refines a smooth peak to arena precision at different spacings',()=>{
+  for(const spacing of [.1,.2]){
+    const data=[];
+    for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++){
+      if(i||j) data.push({x:.5+i*spacing,y:.5+j*spacing,value:-i*i-j*j});
+    }
+    assert.deepEqual(suggestMove('gp-ei',data,{budget:25}),{x:.5,y:.5});
+  }
+});

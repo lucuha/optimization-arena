@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0c131b">
   <meta name="description" content="見えない目的関数の最高点を、同じ試行回数でCPUと競うブラウザーゲーム。">
   <title>極値アリーナ | 目的関数最大化ゲーム</title>
-  <link rel="stylesheet" href="style.css?v=replay2">
+  <link rel="stylesheet" href="style.css?v=zoom1">
 </head>
 <body>
   <main class="shell">
@@ -105,6 +105,13 @@
             <small id="prediction-help">あなたの試行からガウス過程で推定します。</small>
             <div id="prediction-key" class="prediction-key" hidden><span id="prediction-low"></span><i></i><span id="prediction-high"></span></div>
           </div>
+          <div class="zoom-controls" role="group" aria-label="マップの倍率">
+            <button type="button" class="button subtle" id="zoom-out" aria-label="縮小">−</button>
+            <output id="zoom-level">1×</output>
+            <button type="button" class="button subtle" id="zoom-in" aria-label="拡大">＋</button>
+            <button type="button" class="button subtle" id="zoom-reset">全体表示</button>
+          </div>
+          <p class="map-help">＋で選択点を中心に拡大。拡大中はドラッグで移動できます。</p>
           <div class="map-frame">
             <div class="axis axis-y" aria-hidden="true"><b>Y</b><span>1</span><span>0.5</span><span>0</span></div>
             <svg id="map" viewBox="0 0 1000 1000" role="group" aria-labelledby="map-title" aria-describedby="map-help" preserveAspectRatio="xMidYMid meet"></svg>
@@ -179,6 +186,6 @@
     <footer><span>極値アリーナ</span><span>探索ゲーム · 2変数 / 最大化</span></footer>
     <noscript><p class="panel">遊ぶにはブラウザーの JavaScript を有効にしてください。</p></noscript>
   </main>
-  <script type="module" src="./app.mjs?v=adaptive1"></script>
+  <script type="module" src="./app.mjs?v=zoom1"></script>
 </body>
 </html>

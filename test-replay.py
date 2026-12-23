@@ -39,6 +39,36 @@ def play(page, budget, x):
     return sorted(el("#map .cpu-point").evaluate_all("pts=>pts.map(p=>p.getAttribute('aria-label'))"))
 
 
+def check_zoom(page):
+    el = page.locator
+    el("#start").click()
+    for _ in range(5):
+        el("#zoom-in").click()
+    expect(el("#zoom-level")).to_have_text("32×")
+    board = el("#map")
+    board.scroll_into_view_if_needed()
+    box = board.bounding_box()
+    w = box["width"]
+    x, y = box["x"] + w/2, box["y"] + w/2
+    select = page.touchscreen.tap if page.viewport_size["width"] == 375 else page.mouse.click
+    select(x + w*.032, y + w*.032)
+    expect(el("#x")).to_have_value("0.501")
+    expect(el("#y")).to_have_value("0.499")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + w*.32, y)
+    page.mouse.up()
+    expect(el("#x")).to_have_value("0.501")
+    select(x, y)
+    expect(el("#x")).to_have_value("0.490")
+    el("#zoom-out").click()
+    expect(el("#zoom-level")).to_have_text("16×")
+    el("#zoom-reset").click()
+    expect(board).to_have_attribute("viewBox", "0 0 1000 1000")
+    expect(el("#x")).to_have_value("0.490")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def check(page):
     el = page.locator
     cpu = play(page, 3, 0.5)
@@ -98,6 +128,8 @@ if __name__ == "__main__":
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(url)
+            check_zoom(page)
+            page.reload()
             check(page)
             assert not errors, errors
             page.close()

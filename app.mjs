@@ -21,7 +21,7 @@ const node = (tag, attrs) => {
   return el;
 };
 const point = (p, cls, r, alpha) => node('circle',{
-  cx:p.x*size,cy:(1-p.y)*size,r,class:cls,...(alpha == null ? {} : {'fill-opacity':alpha})
+  cx:p.x*size,cy:(1-p.y)*size,r:r/view.zoom,'data-radius':r,class:cls,...(alpha == null ? {} : {'fill-opacity':alpha})
 });
 const storageKey = 'optimization-arena:last-match:v1';
 function showPrevious(match) {
@@ -262,10 +262,61 @@ $('setup').addEventListener('submit', e => {
   $('complex-play').textContent=game.obj.noiseLimit
     ? `Complex：毎回 ±${game.obj.noiseLimit} 点以内で変動。同じ座標を再試行できます。対戦中は観測点、勝敗は試した座標の真値で決まります。` : '';
   $('status').textContent='座標を選んで最初の試行を始めてください。';
+  setView(0,0,1);
   place(.5,.5);
   $('x').focus({preventScroll:true});
   $('game').scrollIntoView({block:'start'});
 });
+// The viewport uses arena coordinates, with Y increasing upwards.
+const view={x:0,y:0,zoom:1};
+function setView(x,y,zoom){
+  const span=1/zoom;
+  const bound=v=>Math.max(0,Math.min(1-span,v));
+  view.x=bound(x);
+  view.y=bound(y);
+  view.zoom=zoom;
+  svg.setAttribute('viewBox', [view.x,1-view.y-span,span,span].map(v=>v*size).join(' '));
+  svg.style.touchAction=zoom>1?'none':'manipulation';
+  for(const circle of svg.querySelectorAll('circle')) circle.setAttribute('r',circle.dataset.radius/zoom);
+  for(const axis of ['x','y']){
+    document.querySelectorAll('.axis-'+axis+' span').forEach((el,i)=>{
+      const value=view[axis]+(axis==='x'?i:2-i)*span/2;
+      el.textContent=Number(value.toFixed(3));
+    });
+  }
+  $('zoom-level').textContent=zoom+'×';
+  $('zoom-in').disabled=zoom===32;
+  $('zoom-out').disabled=$('zoom-reset').disabled=zoom===1;
+  hideTooltip();
+}
+function zoomBy(factor){
+  const span=1/view.zoom, zoom=view.zoom*factor;
+  const p=read();
+  const center=p && p.x>=view.x && p.x<=view.x+span && p.y>=view.y && p.y<=view.y+span
+    ? p : {x:view.x+span/2,y:view.y+span/2};
+  setView(center.x-.5/zoom,center.y-.5/zoom,zoom);
+}
+$('zoom-in').onclick=()=>zoomBy(2);
+$('zoom-out').onclick=()=>zoomBy(.5);
+$('zoom-reset').onclick=()=>setView(0,0,1);
+
+let drag=null;
+svg.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary || e.button!==0) return;
+  svg.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:{...view},moved:false};
+});
+svg.addEventListener('lostpointercapture',()=>{drag=null;});
+svg.addEventListener('pointermove',e=>{
+  if(!drag || drag.id!==e.pointerId) return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.moved && Math.hypot(dx,dy)<5) return;
+  drag.moved=true;
+  const {x,y,zoom}=drag.start;
+  const scale=svg.getBoundingClientRect().width*zoom;
+  if(zoom>1) setView(x-dx/scale,y+dy/scale,zoom);
+});
+
 function showTooltip(mark, box) {
   const frame=svg.parentElement.getBoundingClientRect();
   const {p}=mark;
@@ -284,8 +335,8 @@ function showTooltip(mark, box) {
   tooltip.replaceChildren(...rows);
   tooltip.hidden=false;
   const width=tooltip.offsetWidth,height=tooltip.offsetHeight;
-  const x=box.left-frame.left+p.x*box.width;
-  const y=box.top-frame.top+(1-p.y)*box.height;
+  const x=box.left-frame.left+(p.x-view.x)*view.zoom*box.width;
+  const y=box.top-frame.top+(1-(p.y-view.y)*view.zoom)*box.height;
   tooltip.style.left=Math.max(0,Math.min(x-width/2,frame.width-width))+'px';
   tooltip.style.top=(y>height+10?y-height-8:y+10)+'px';
 }
@@ -294,13 +345,13 @@ function nearPoint(e,box) {
   let nearest=null, min=radius;
   for (const mark of plotMarks) {
     const p=mark.p;
-    const d=Math.hypot(e.clientX-box.left-p.x*box.width,e.clientY-box.top-(1-p.y)*box.height);
+    const d=Math.hypot(e.clientX-box.left-(p.x-view.x)*view.zoom*box.width,e.clientY-box.top-(1-(p.y-view.y)*view.zoom)*box.height);
     if (d<=min) { nearest=mark;min=d; }
   }
   return nearest;
 }
 svg.addEventListener('pointermove',e=>{
-  if (!game || e.pointerType==='touch') return;
+  if (!game || drag || e.pointerType==='touch') return;
   const box=svg.getBoundingClientRect(), mark=nearPoint(e,box);
   if(mark) showTooltip(mark,box); else hideTooltip();
 });
@@ -312,7 +363,7 @@ svg.addEventListener('focusin',e=>{
 svg.addEventListener('focusout',hideTooltip);
 svg.addEventListener('keydown',e=>{if(e.key==='Escape') hideTooltip();});
 svg.addEventListener('pointerup', e => {
-  if (!game) return;
+  if (!game || drag?.id!==e.pointerId || drag.moved) return;
   const box=svg.getBoundingClientRect(), mark=nearPoint(e,box);
   if (mark && game.obj.noiseLimit && game.player.length<game.budget) {
     place(mark.p.x,mark.p.y);
@@ -321,7 +372,7 @@ svg.addEventListener('pointerup', e => {
   }
   if (e.pointerType==='touch' && mark) {showTooltip(mark,box);return;}
   if(game.player.length>=game.budget){if(!mark) hideTooltip();return;}
-  place((e.clientX-box.left)/box.width,1-(e.clientY-box.top)/box.height);
+  place(view.x+(e.clientX-box.left)/box.width/view.zoom,view.y+(box.bottom-e.clientY)/box.height/view.zoom);
 });
 for (const id of ['x','y']) $(id).addEventListener('input',()=>{if(game) plots();});
 $('guess').addEventListener('submit', e => {
@@ -341,6 +392,7 @@ $('guess').addEventListener('submit', e => {
     if (![p.value,c.value].every(Number.isFinite)) throw Error('この座標で有限のスコアが得られませんでした。');
     game.player.push(p);game.cpu.push(c);
     const n=game.player.length;
+    if(n===game.budget) setView(0,0,1);
     $('round').textContent=`${n} / ${game.budget}`;
     const pBest=best(game.player), cBest=best(game.cpu);
     const a=pBest.value,b=cBest.value;
